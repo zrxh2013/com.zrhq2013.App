@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>闪应用预览</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    background: linear-gradient(135deg, #1e2235 0%, #2d2a4a 50%, #1a2438 100%);
+    display: flex; flex-direction: column; align-items: center;
+    overflow: hidden;
+  }
+  .topbar {
+    width: 100%; padding: 14px 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    color: #cfd3e6; font-size: 14px;
+    flex-shrink: 0;
+  }
+  .topbar .name { font-weight: 600; color: #fff; letter-spacing: .5px; }
+  .topbar a {
+    color: #8ab4ff; text-decoration: none; font-size: 13px;
+    border: 1px solid rgba(138,180,255,.4); border-radius: 14px;
+    padding: 4px 12px; transition: background .2s;
+  }
+  .topbar a:hover { background: rgba(138,180,255,.15); }
+  .stage {
+    flex: 1; width: 100%;
+    display: flex; align-items: center; justify-content: center;
+    padding: 8px 16px 24px;
+    min-height: 0;
+  }
+  .phone {
+    position: relative;
+    height: 100%; max-height: 844px;
+    aspect-ratio: 390 / 844;
+    background: #000;
+    border-radius: 44px;
+    padding: 12px;
+    box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 2px rgba(255,255,255,.08);
+  }
+  .phone .notch {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    width: 38%; height: 26px;
+    background: #000; border-radius: 0 0 18px 18px; z-index: 2;
+  }
+  .screen {
+    width: 100%; height: 100%;
+    border-radius: 33px; overflow: hidden; background: #fff;
+    position: relative;
+  }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .fallback {
+    position: absolute; inset: 0;
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 32px; text-align: center;
+    background: #f7f8fc; color: #555; font-size: 14px; line-height: 1.7;
+  }
+  .fallback.show { display: flex; }
+  .fallback a {
+    color: #fff; background: #4a6cf7; text-decoration: none;
+    padding: 10px 22px; border-radius: 20px; font-size: 14px;
+  }
+  @media (max-width: 480px) {
+    .phone { height: 100%; max-height: none; aspect-ratio: auto; width: 100%; border-radius: 0; padding: 0; box-shadow: none; }
+    .phone .notch { display: none; }
+    .screen { border-radius: 0; }
+    .stage { padding: 0; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <span class="name">闪应用预览 · WebView APK</span>
+    <a id="openLink" href="#" target="_blank" rel="noopener">新窗口打开</a>
+  </div>
+  <div class="stage">
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <iframe id="appFrame" src="" title="闪应用"></iframe>
+        <div class="fallback" id="fallback">
+          <p>页面拒绝被内嵌（X-Frame-Options 限制），<br/>请点击下方按钮在新窗口访问。</p>
+          <a id="fallbackLink" href="#" target="_blank" rel="noopener">打开闪应用</a>
+        </div>
+      </div>
+    </div>
+  </div>
+<script>
+  var APP_URL = "https://www.lingguang.com/share/CHAT-27eb3584-c60f-40ff-a042-ba5a820de81550?sharemedium=others";
+  document.getElementById("appFrame").src = APP_URL;
+  document.getElementById("openLink").href = APP_URL;
+  document.getElementById("fallbackLink").href = APP_URL;
+  // 若加载超时仍未触发 load，提示用户走新窗口
+  setTimeout(function () {
+    var f = document.getElementById("appFrame");
+    try {
+      var ok = f.contentWindow && f.contentWindow.length >= 0;
+    } catch (e) { /* 跨域无法读取属正常，不代表失败 */ ok = true; }
+  }, 4000);
+  document.getElementById("appFrame").addEventListener("error", function () {
+    document.getElementById("fallback").classList.add("show");
+  });
+</script>
+</body>
+</html>
