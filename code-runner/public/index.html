@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeRunner · 本地代码执行台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">&gt;_</div>
+        <div class="brand-text">
+          <h1>CodeRunner</h1>
+          <p>本地多语言代码与脚本执行台</p>
+        </div>
+      </div>
+      <div class="runtime-badges" id="runtimeBadges"></div>
+    </header>
+
+    <div class="toolbar">
+      <select id="langSelect" class="lang-select" title="选择语言"></select>
+      <button id="runBtn" class="btn btn-primary" type="button">
+        <span class="btn-icon-text">▶</span> 运行
+        <span class="kbd">Ctrl+Enter</span>
+      </button>
+      <button id="stopBtn" class="btn btn-danger" type="button" disabled>■ 停止</button>
+      <button id="sampleBtn" class="btn" type="button">载入示例</button>
+      <button id="saveBtn" class="btn" type="button">保存片段</button>
+      <div class="toolbar-spacer"></div>
+      <label class="timeout-box">
+        超时
+        <select id="timeoutSelect">
+          <option value="5000">5 秒</option>
+          <option value="10000" selected>10 秒</option>
+          <option value="20000">20 秒</option>
+          <option value="30000">30 秒</option>
+        </select>
+      </label>
+      <button id="themeBtn" class="btn btn-icon" type="button" title="切换深色 / 浅色主题">🌙</button>
+    </div>
+
+    <main class="workspace">
+      <section class="editor-pane">
+        <div class="pane-title">
+          <span id="editorTitle">main.py</span>
+          <span class="pane-hint" id="editorHint">编辑器</span>
+        </div>
+        <div id="editor" class="monaco-host"></div>
+      </section>
+
+      <section class="side-pane">
+        <div class="tabs">
+          <button class="tab active" data-tab="console" type="button">输出控制台</button>
+          <button class="tab" data-tab="stdin" type="button">标准输入 stdin</button>
+          <div class="tab-spacer"></div>
+          <button id="clearBtn" class="btn btn-mini" type="button">清空</button>
+        </div>
+        <div class="tab-body" id="tab-console">
+          <pre id="console" class="console"><span class="placeholder">点击「运行」或按 Ctrl+Enter 执行代码，输出将实时显示在这里…</span></pre>
+        </div>
+        <div class="tab-body hidden" id="tab-stdin">
+          <textarea
+            id="stdin"
+            class="stdin"
+            spellcheck="false"
+            placeholder="程序运行时通过标准输入（stdin）读取的内容，每行一个输入，例如：&#10;张三&#10;42"
+          ></textarea>
+        </div>
+        <div class="result-bar">
+          <span class="chip chip-idle" id="exitChip">就绪</span>
+          <span id="durationText"></span>
+          <span class="toolbar-spacer"></span>
+          <span id="statusText"></span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/vendor/monaco/vs/loader.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

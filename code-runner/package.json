@@ -1,0 +1,14 @@
+{
+  "name": "code-runner",
+  "version": "1.0.0",
+  "description": "本地多语言代码与脚本执行 Web 应用（Python / Node.js / Bash / C / C++）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "monaco-editor": "^0.52.2"
+  }
+}
