@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2f7cf6" />
+  <title>小笔记</title>
+  <link rel="stylesheet" href="./assets/style.css?v=2" />
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- 列表页 -->
+    <section class="page page-list" id="pageList">
+      <header class="list-header">
+        <div class="list-title-row">
+          <h1 class="app-title">小笔记</h1>
+          <span class="note-count" id="noteCount"></span>
+        </div>
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M10 4a6 6 0 1 0 3.53 10.88l4.3 4.29 1.41-1.41-4.29-4.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索笔记" autocomplete="off" />
+          <button class="search-clear" id="searchClear" aria-label="清除" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 10.59l4.95-4.95 1.41 1.41L13.41 12l4.95 4.95-1.41 1.41L12 13.41l-4.95 4.95-1.41-1.41L10.59 12 5.64 7.05l1.41-1.41z"/></svg>
+          </button>
+        </div>
+      </header>
+      <main class="list-main">
+        <div class="note-list" id="noteList"></div>
+        <div class="empty-state" id="emptyState" hidden>
+          <svg viewBox="0 0 24 24" width="56" height="56" class="empty-icon"><path fill="currentColor" d="M5 3h11l3 3v15H5V3zm2 2v14h10V7h-3V5H7zm2 4h6v2H9V9zm0 4h6v2H9v-2zm0 4h4v2H9v-2z"/></svg>
+          <p class="empty-title" id="emptyTitle">还没有笔记</p>
+          <p class="empty-desc" id="emptyDesc">点击右下角 + 号，记录第一个灵感</p>
+        </div>
+      </main>
+      <button class="fab" id="fabNew" aria-label="新建笔记">
+        <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5z"/></svg>
+      </button>
+    </section>
+
+    <!-- 编辑页 -->
+    <section class="page page-editor" id="pageEditor" hidden>
+      <header class="editor-header">
+        <button class="icon-btn" id="btnBack" aria-label="返回">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M14.7 5.3a1 1 0 0 1 0 1.4L10.42 11l4.3 4.3a1 1 0 0 1-1.42 1.4l-5-5a1 1 0 0 1 0-1.4l5-5a1 1 0 0 1 1.4 0z"/></svg>
+        </button>
+        <span class="save-status" id="saveStatus">已保存</span>
+        <button class="icon-btn" id="btnMore" aria-label="更多">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>
+        </button>
+      </header>
+      <div class="recover-banner" id="recoverBanner" hidden>
+        <span>检测到上次未保存的内容</span>
+        <span class="recover-actions">
+          <button id="btnRecover" class="link-btn">恢复</button>
+          <button id="btnDiscard" class="link-btn muted">放弃</button>
+        </span>
+      </div>
+      <main class="editor-main" id="editorMain">
+        <div class="editor-paper" id="editorPaper">
+          <div id="noteTitle" class="note-title" contenteditable="true" data-placeholder="标题" spellcheck="false"></div>
+          <div id="noteBody" class="note-body" contenteditable="true" data-placeholder="开始记录吧～" spellcheck="false"></div>
+        </div>
+      </main>
+      <footer class="editor-toolbar">
+        <div class="toolbar-scroll" id="toolbarScroll">
+          <button class="tool-btn" data-cmd="bold" title="加粗"><b>B</b></button>
+          <button class="tool-btn" data-cmd="italic" title="斜体"><i>I</i></button>
+          <button class="tool-btn" data-cmd="underline" title="下划线"><u>U</u></button>
+          <button class="tool-btn" data-cmd="strikeThrough" title="删除线"><s>S</s></button>
+          <span class="tool-sep"></span>
+          <button class="tool-btn" data-cmd="formatBlock:h3" title="小标题">H</button>
+          <button class="tool-btn" data-cmd="insertUnorderedList" title="无序列表">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M4 6a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 0 0 4 6zm3.4 1h13v2h-13V7zM4 10.4A1.6 1.6 0 1 0 4 13.6 1.6 1.6 0 0 0 4 10.4zm3.4 1.6h13v2h-13v-2zM4 14.8a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2zm3.4 1.7h13v2h-13v-2z"/></svg>
+          </button>
+          <button class="tool-btn" data-cmd="insertOrderedList" title="有序列表">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M7 7h13v2H7V7zm0 5h13v2H7v-2zm0 5h13v2H7v-2zM3.2 8.2h1.8V5.4l-1.5.5v.9l.7-.2v1.6H3.2v0zm.3 3.4h1.9v.7l-1 1.3h1v.8H3.3v-.7l1-1.3h-.8v-.8zm-.6 4.8c0-.8.5-1.3 1.2-1.3.7 0 1.2.5 1.2 1.2 0 .5-.2.8-.6 1.1l-.7.5h1.3v.8H3v-.7l1.2-.9c.2-.2.3-.3.3-.5 0-.3-.2-.4-.4-.4-.3 0-.5.2-.5.5v.2H2.9v-.5z"/></svg>
+          </button>
+          <button class="tool-btn" data-cmd="formatBlock:blockquote" title="引用">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M9.5 5C7 5 5 7 5 9.5V19h6v-6H8.2c0-1.4 1-2.3 2.3-2.3V5h-1zm9 0c-2.5 0-4.5 2-4.5 4.5V19h6v-6h-2.8c0-1.4 1-2.3 2.3-2.3V5h-1z"/></svg>
+          </button>
+          <button class="tool-btn" data-cmd="hilite" title="高亮">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.1 3.5a2 2 0 0 1 2.8 0l2.6 2.6a2 2 0 0 1 0 2.8l-2.3 2.3-5.4-5.4 2.3-2.3zM12 5.4 4.3 13.1c-.4.4-.6.9-.6 1.4V18l-1.2 2.4L8 19.3h3.5c.5 0 1-.2 1.4-.6l7.7-7.7-8.6-5.6z"/></svg>
+          </button>
+          <span class="tool-sep"></span>
+          <button class="tool-btn" data-cmd="insertImage" title="插入图片">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v10.6l3.9-3.9 2.8 2.8 4.1-4.1L19 14.4V6H5zm3 2.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg>
+          </button>
+          <button class="tool-btn" data-cmd="removeFormat" title="清除格式">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M14.7 12 9 6.3V4h10v2h-3.2l4 4-1.4 1.4-3.7-3.7V12h0zM5 5h2.6L5 7.6V5zm14.1 14.5-1.4 1.4L14 17.2 10.3 21l-1.4-1.4L12.6 16 9 12.4l1.4-1.4L14 14.6l3.6-3.6 1.4 1.4L15.4 16l3.7 3.5z"/></svg>
+          </button>
+        </div>
+        <input type="file" id="imageInput" accept="image/*" hidden />
+      </footer>
+    </section>
+
+    <!-- 长按操作菜单 -->
+    <div class="sheet-mask" id="sheetMask" hidden>
+      <div class="action-sheet" id="actionSheet">
+        <div class="sheet-title" id="sheetTitle">笔记操作</div>
+        <button class="sheet-item" id="sheetPin">置顶</button>
+        <button class="sheet-item" id="sheetExport">导出 / 分享</button>
+        <button class="sheet-item danger" id="sheetDelete">删除</button>
+        <button class="sheet-cancel" id="sheetCancel">取消</button>
+      </div>
+    </div>
+
+    <!-- 更多菜单 -->
+    <div class="sheet-mask" id="moreMask" hidden>
+      <div class="action-sheet">
+        <div class="sheet-title" id="moreSheetTitle">笔记</div>
+        <button class="sheet-item" id="moreCopy">复制全文</button>
+        <button class="sheet-item" id="moreImage">保存为图片</button>
+        <button class="sheet-item" id="morePrint">打印 / 保存 PDF</button>
+        <button class="sheet-item" id="moreShare">系统分享</button>
+        <button class="sheet-item danger" id="moreDelete">删除笔记</button>
+        <button class="sheet-cancel" id="moreCancel">取消</button>
+      </div>
+    </div>
+
+    <!-- 确认弹窗 -->
+    <div class="modal-mask" id="confirmMask" hidden>
+      <div class="confirm-modal">
+        <p class="modal-title" id="confirmTitle">确认删除这篇笔记？</p>
+        <p class="modal-desc" id="confirmDesc">删除后可重新新建，无法恢复</p>
+        <div class="modal-actions">
+          <button class="modal-btn" id="confirmCancel">取消</button>
+          <button class="modal-btn primary danger" id="confirmOk">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+  </div>
+
+  <script src="./assets/app.js?v=8"></script>
+</body>
+</html>
