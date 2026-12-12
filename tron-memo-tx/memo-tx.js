@@ -61,8 +61,12 @@ let RPC_OVERRIDE = { host: null, explorer: null };
 
 function normalizeHost(u) {
   const s = String(u).trim().replace(/\/+$/, ''); // 去掉尾部斜杠，避免 //wallet 双斜杠
-  new URL(s);                                       // 非法 URL 直接报错
-  if (!/^https?:$/.test(new URL(s).protocol)) throw new Error(`RPC 地址必须是 http(s) 协议: ${u}`);
+  let parsed;
+  try { parsed = new URL(s); }
+  catch { throw new Error(`RPC 地址不是合法 URL: ${u}（示例：https://api.trongrid.io 或 http://127.0.0.1:8090）`); }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`RPC 地址必须是 http(s) 协议: ${u}`);
+  }
   return s;
 }
 // 取当前生效的节点配置（host + 浏览器前缀）
@@ -457,13 +461,13 @@ async function cmdRun(net, a) {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0];
   const net = NETWORKS[args.net] ? args.net : 'nile';
-  // 自定义节点：--rpc <url> 或 TRON_RPC_URL；可选 --explorer <交易页前缀>
-  const rpcUrl = (args.rpc && args.rpc !== true) ? args.rpc : process.env.TRON_RPC_URL;
-  if (rpcUrl) RPC_OVERRIDE.host = normalizeHost(rpcUrl);
-  if (args.explorer && args.explorer !== true) {
-    RPC_OVERRIDE.explorer = String(args.explorer).trim().replace(/\/+$/, '') + '/';
-  }
   try {
+    // 自定义节点：--rpc <url> 或 TRON_RPC_URL；可选 --explorer <交易页前缀>（放进 try 以输出友好错误）
+    const rpcUrl = (args.rpc && args.rpc !== true) ? args.rpc : process.env.TRON_RPC_URL;
+    if (rpcUrl) RPC_OVERRIDE.host = normalizeHost(rpcUrl);
+    if (args.explorer && args.explorer !== true) {
+      RPC_OVERRIDE.explorer = String(args.explorer).trim().replace(/\/+$/, '') + '/';
+    }
     if (RPC_OVERRIDE.host) {
       console.log('节点      : 自定义 RPC ->', RPC_OVERRIDE.host, '(' + net + ')' +
         (net === 'nile' ? '  注意：主网二次确认按 --net 判定，若该节点实际为主网请用 --net main' : ''));

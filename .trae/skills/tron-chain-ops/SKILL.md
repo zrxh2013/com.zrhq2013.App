@@ -19,6 +19,23 @@ description: "TRON 链上操作：TRX 转账、带 memo 上链存证、余额查
 - 广播前确认余额 ≥ 转账额 + 带宽/能量费；测试网 TRX 与主网互不通用。
 - 存证常用黑洞地址 `T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb`，打 1 sun。
 
+## 节点 RPC 地址配置
+
+默认节点：主网 `https://api.trongrid.io`、Nile `https://nile.trongrid.io`。可覆盖，优先级 `--rpc` > 环境变量 `TRON_RPC_URL` > 默认：
+
+```bash
+node memo-tx.js balance --net main --rpc http://127.0.0.1:8090 --address Txxxx   # 自建 java-tron 全节点
+TRON_RPC_URL=https://your-gateway node memo-tx.js build --net main ...           # 环境变量方式
+node memo-tx.js wait --id xxx --explorer https://your-explorer/tx/               # 可选：覆盖浏览器链接前缀
+```
+
+关键区分（两类接口能力不同）：
+- **原生 java-tron 全节点**（含自建节点、api.tronstack.io 等）只提供 `/wallet/*` 与 `/walletsolidity/*`：balance/build/sign/broadcast/wait 可用；**没有 `/v1` 地址流水接口**，对它跑 query 会收到 404，脚本会明确提示改回 TronGrid 兼容网关。
+- **TronGrid 兼容网关**（trongrid、商业网关）才支持 `/v1/accounts/{addr}/transactions` 历史流水与 fingerprint 分页，query/认款必须指向这类节点。
+- URL 校验：必须是 http(s) 合法 URL，尾部斜杠自动归一化；非法地址在进入业务逻辑前报友好错误（不打堆栈）。
+- 安全注意：`--net` 决定主网二次确认逻辑，自定义节点若实际为主网必须显式 `--net main`；启动行会打印生效节点 URL 便于核对。
+- 公共节点无 key 时限流（429/401）：不要发送空的 `TRON-PRO-API-KEY` 头（空值会被判 401），仅在配置了 key 时才带该头，并保留指数退避重试。
+
 ## 核心事实（先理解再动手）
 
 1. 交易生命周期：`createtransaction → sign（纯离线 secp256k1）→ broadcasttransaction → 轮询确认`。
@@ -121,6 +138,9 @@ node /workspace/tron-memo-tx/memo-tx.js query --net main \
 | `Transaction reference block not found` | TAPOS 引用块过期（约 60 秒） | 重新 build → sign → 立即广播 |
 | 广播返回 `result:false` / `CONTRACT_VALIDATE_ERROR` | 余额不足/地址未激活/重复/签名错 | hex 解码 message，修正后再发；勿当成功 |
 | HTTP 429 / 5xx | 公共节点限流抖动 | 指数退避重试；必要时配 TRONGRID_API_KEY |
+| HTTP 401（无 key 时） | 发送了空的 TRON-PRO-API-KEY 头 | 仅在环境变量有值时才带该头 |
+| 自定义节点 query 返回 404 | 原生 java-tron 无 /v1 流水接口 | query 改用 TronGrid 兼容网关；该节点仍可跑 wallet 类命令 |
+| `RPC 地址不是合法 URL` | --rpc/TRON_RPC_URL 格式错误 | 用完整 http(s) URL，如 http://127.0.0.1:8090 |
 | 已上链但 `contractRet` 非 SUCCESS | TRC20 合约执行失败 | 查授权额度/能量，不当作到账 |
 | 区块 RPC 里找不到 `data` | `getblockbynum` 的交易字段名是 `transactions` | 遍历 `block.transactions` |
 
