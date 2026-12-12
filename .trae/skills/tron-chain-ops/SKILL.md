@@ -19,6 +19,12 @@ description: "TRON 链上操作：TRX 转账、带 memo 上链存证、余额查
 - 广播前确认余额 ≥ 转账额 + 带宽/能量费；测试网 TRX 与主网互不通用。
 - 存证常用黑洞地址 `T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb`，打 1 sun。
 
+## 本机编译 java-tron 的环境要点（当前工作区实测）
+
+- 系统 Ubuntu 24.04 x86_64：官方 `install_dependencies.sh` 的 apt 路径会失败（noble 源无 openjdk-8-jdk），且脚本含交互 `read`，非 tty 下自动取消；不要盲目执行。
+- 本机 JDK 由 mise 管理，已装 `temurin-8.0.504+1`（x86_64 构建 java-tron 必须 JDK 8，全局默认是 25 不可用）。切换方式：`source /workspace/java-tron/tron_java_env.sh`（非交互 shell 下 mise 钩子不生效，env 脚本最可靠）；`/workspace/java-tron/mise.toml` 已固定该版本。
+- 编译机最低 4 核/16GB/10GB 磁盘；编译产物 `FullNode.jar`，运行节点的硬件要求远高于编译要求。
+
 ## 节点 RPC 地址配置
 
 默认节点：主网 `https://api.trongrid.io`、Nile `https://nile.trongrid.io`。可覆盖，**优先级：命令行 `--rpc` > 系统环境变量 > `.env` 文件 > 默认**。
