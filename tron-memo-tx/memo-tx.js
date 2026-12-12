@@ -474,15 +474,28 @@ async function cmdRun(net, a) {
   await cmdWait(net, { id: signedTx.txID, timeout: a.timeout || 60000 });
 }
 
+// 把 Node fetch 的底层网络错误翻译成人话（ECONNREFUSED/超时/DNS 等）
+function explainFetchError(err, host) {
+  const code = err && err.cause && err.cause.code;
+  const base = `无法连接节点 ${host}`;
+  if (code === 'ECONNREFUSED') return `${base}：连接被拒绝。通常是节点未启动、端口不对（java-tron HTTP 默认 8090），或本机关联了未运行的 127.0.0.1 地址。`;
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return `${base}：连接超时。检查防火墙/安全组是否放行该端口，或节点是否正在同步。`;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `${base}：域名无法解析（DNS 失败），请检查 URL 主机名拼写。`;
+  return `${base}：${err.message || err}（底层错误码 ${code || '未知'}）`;
+}
+
 // ping --net main  连通性探测：最小请求验证 RPC 可达，并区分 /wallet 与 /v1 两类接口能力
 async function cmdPing(net) {
   const host = NC(net).host;
   console.log('探测节点  :', host, '(' + net + ')');
   // ① 原生 HTTP API：/wallet/getnowblock（所有 java-tron 节点都有）
   const t0 = Date.now();
-  const r1 = await fetch(host.replace(/\/+$/, '') + '/wallet/getnowblock', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-  });
+  let r1;
+  try {
+    r1 = await fetch(host.replace(/\/+$/, '') + '/wallet/getnowblock', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+  } catch (e) { throw new Error(explainFetchError(e, host)); }
   if (!r1.ok) throw new Error(`/wallet/getnowblock 返回 HTTP ${r1.status}，节点不可用或地址/端口错误`);
   const block = await r1.json();
   const latency = Date.now() - t0;

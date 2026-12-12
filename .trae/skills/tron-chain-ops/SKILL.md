@@ -154,6 +154,7 @@ node /workspace/tron-memo-tx/memo-tx.js query --net main \
 | HTTP 401（无 key 时） | 发送了空的 TRON-PRO-API-KEY 头 | 仅在环境变量有值时才带该头 |
 | 自定义节点 query 返回 404 | 原生 java-tron 无 /v1 流水接口 | query 改用 TronGrid 兼容网关；该节点仍可跑 wallet 类命令 |
 | `RPC 地址不是合法 URL` | --rpc/TRON_RPC_URL 格式错误 | 用完整 http(s) URL，如 http://127.0.0.1:8090 |
+| ping 报 `连接被拒绝 ECONNREFUSED` | 节点未启动/端口错（本地 8090 最常见） | 先启动 FullNode（HTTP 8090），再用 ping 验证；脚本已把 fetch 底层错误翻译为可操作提示 |
 | 已上链但 `contractRet` 非 SUCCESS | TRC20 合约执行失败 | 查授权额度/能量，不当作到账 |
 | 区块 RPC 里找不到 `data` | `getblockbynum` 的交易字段名是 `transactions` | 遍历 `block.transactions` |
 
