@@ -21,13 +21,19 @@ description: "TRON 链上操作：TRX 转账、带 memo 上链存证、余额查
 
 ## 节点 RPC 地址配置
 
-默认节点：主网 `https://api.trongrid.io`、Nile `https://nile.trongrid.io`。可覆盖，优先级 `--rpc` > 环境变量 `TRON_RPC_URL` > 默认：
+默认节点：主网 `https://api.trongrid.io`、Nile `https://nile.trongrid.io`。可覆盖，**优先级：命令行 `--rpc` > 系统环境变量 > `.env` 文件 > 默认**。
 
+三种配置方式：
 ```bash
+# ① 持久化（推荐）：cp .env.example .env 后填 TRON_RPC_URL，脚本零依赖自动加载（系统环境变量优先于 .env）
+# ② 单次覆盖
 node memo-tx.js balance --net main --rpc http://127.0.0.1:8090 --address Txxxx   # 自建 java-tron 全节点
 TRON_RPC_URL=https://your-gateway node memo-tx.js build --net main ...           # 环境变量方式
-node memo-tx.js wait --id xxx --explorer https://your-explorer/tx/               # 可选：覆盖浏览器链接前缀
+node memo-tx.js wait --id xxx --explorer https://your-explorer/tx/               # 可选：TRON_EXPLORER 或 --explorer 覆盖浏览器前缀
+# ③ 接入前先探测节点能力
+node memo-tx.js ping --net main                 # 报告最新区块/延迟，并分别检测 /wallet 与 /v1 接口
 ```
+`.env` 已在 `.gitignore` 中，禁止把含私钥的 `.env` 提交；模板文件是 `.env.example`。
 
 关键区分（两类接口能力不同）：
 - **原生 java-tron 全节点**（含自建节点、api.tronstack.io 等）只提供 `/wallet/*` 与 `/walletsolidity/*`：balance/build/sign/broadcast/wait 可用；**没有 `/v1` 地址流水接口**，对它跑 query 会收到 404，脚本会明确提示改回 TronGrid 兼容网关。
@@ -119,6 +125,7 @@ node /workspace/tron-memo-tx/memo-tx.js query --net main \
 
 | 命令 | 作用 | 联网 | 需私钥 |
 |---|---|---|---|
+| `ping` | 探测节点连通性/延迟，区分 /wallet 与 /v1 能力 | 是 | 否 |
 | `balance --address` | 查余额 | 是 | 否 |
 | `build --from --to --amount-sun --memo --out` | 构造未签名交易 JSON | 是 | 否 |
 | `sign --in --out` | 离线签名（校验 owner、有效期） | 否 | 是 |

@@ -52,6 +52,24 @@ const path = require('path');
 const crypto = require('crypto');
 const { TronWeb } = require('tronweb');
 
+/* ---------------- .env 持久化配置（零依赖） ----------------
+ * 优先级：命令行参数 > 系统环境变量 > .env 文件 > 代码默认值
+ * 只加载脚本目录或当前工作目录下的 .env；已存在的系统环境变量不会被覆盖 */
+(function loadDotEnv() {
+  const candidates = [path.join(__dirname, '.env'), path.join(process.cwd(), '.env')];
+  const file = candidates.find((f) => fs.existsSync(f));
+  if (!file) return;
+  for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m) continue;
+    const key = m[1];
+    let val = m[2].trim().replace(/^['"]|['"]$/g, ''); // 去掉成对引号
+    if (process.env[key] === undefined) process.env[key] = val; // 系统环境变量优先
+  }
+})();
+
 const NETWORKS = {
   nile: { host: 'https://nile.trongrid.io',  explorer: 'https://nile.tronscan.org/#/transaction/' },
   main: { host: 'https://api.trongrid.io',  explorer: 'https://tronscan.org/#/transaction/' },
@@ -456,23 +474,45 @@ async function cmdRun(net, a) {
   await cmdWait(net, { id: signedTx.txID, timeout: a.timeout || 60000 });
 }
 
+// ping --net main  连通性探测：最小请求验证 RPC 可达，并区分 /wallet 与 /v1 两类接口能力
+async function cmdPing(net) {
+  const host = NC(net).host;
+  console.log('探测节点  :', host, '(' + net + ')');
+  // ① 原生 HTTP API：/wallet/getnowblock（所有 java-tron 节点都有）
+  const t0 = Date.now();
+  const r1 = await fetch(host.replace(/\/+$/, '') + '/wallet/getnowblock', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  });
+  if (!r1.ok) throw new Error(`/wallet/getnowblock 返回 HTTP ${r1.status}，节点不可用或地址/端口错误`);
+  const block = await r1.json();
+  const latency = Date.now() - t0;
+  console.log('  /wallet 接口 : 正常，最新区块 #' + block.block_header.raw_data.number +
+    '，延迟 ' + latency + ' ms（balance/build/broadcast/wait 可用）');
+  // ② TronGrid 兼容网关才有 /v1 流水接口
+  const r2 = await fetch(host.replace(/\/+$/, '') + '/v1/accounts/' + BURN_ADDRESS + '/transactions?limit=1');
+  console.log('  /v1 流水接口 : ' + (r2.ok
+    ? '正常（query 按金额认款可用）'
+    : '不可用 (HTTP ' + r2.status + ')，query 请改用 TronGrid 兼容网关'));
+  console.log('结论      : ' + (r2.ok ? '该节点可承担全部子命令' : '该节点可承担除 query 外的全部子命令'));
+}
+
 /* ---------------- main ---------------- */
 (async () => {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0];
   const net = NETWORKS[args.net] ? args.net : 'nile';
   try {
-    // 自定义节点：--rpc <url> 或 TRON_RPC_URL；可选 --explorer <交易页前缀>（放进 try 以输出友好错误）
+    // 自定义节点：--rpc > TRON_RPC_URL（可来自系统环境或 .env）；浏览器前缀同理
     const rpcUrl = (args.rpc && args.rpc !== true) ? args.rpc : process.env.TRON_RPC_URL;
     if (rpcUrl) RPC_OVERRIDE.host = normalizeHost(rpcUrl);
-    if (args.explorer && args.explorer !== true) {
-      RPC_OVERRIDE.explorer = String(args.explorer).trim().replace(/\/+$/, '') + '/';
-    }
+    const explorerArg = (args.explorer && args.explorer !== true) ? args.explorer : process.env.TRON_EXPLORER;
+    if (explorerArg) RPC_OVERRIDE.explorer = String(explorerArg).trim().replace(/\/+$/, '') + '/';
     if (RPC_OVERRIDE.host) {
       console.log('节点      : 自定义 RPC ->', RPC_OVERRIDE.host, '(' + net + ')' +
         (net === 'nile' ? '  注意：主网二次确认按 --net 判定，若该节点实际为主网请用 --net main' : ''));
     }
     switch (cmd) {
+      case 'ping':      await cmdPing(net); break;
       case 'balance':   await cmdBalance(net, args); break;
       case 'build':     await cmdBuild(net, args); break;
       case 'sign':      await cmdSign(net, args); break;
@@ -482,8 +522,8 @@ async function cmdRun(net, a) {
       case 'find':      await cmdQuery(net, args); break;
       case 'run':       await cmdRun(net, args); break;
       default:
-        console.log('用法: node memo-tx.js <balance|build|sign|broadcast|wait|query|run> [选项]\n' +
-                    '默认网络 nile 测试网；主网需 TRON_MAINNET_CONFIRM=YES。详见文件头注释。');
+        console.log('用法: node memo-tx.js <ping|balance|build|sign|broadcast|wait|query|run> [选项]\n' +
+                    '默认网络 nile 测试网；主网需 TRON_MAINNET_CONFIRM=YES。节点配置见 .env.example。');
         process.exit(cmd ? 1 : 0);
     }
   } catch (e) {
