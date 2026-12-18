@@ -68,7 +68,7 @@
     }]
   });
 
-  // --- 图3：Memo 宣称资产 Top10（横向条形，万元） ---
+  // --- 图3：Memo「确权资产」Top10（横向条形，万元） ---
   var claims = D.topClaims.slice().reverse();
   make('chart-claims', {
     animation: false,
@@ -77,7 +77,7 @@
       formatter: function (ps) {
         var p = ps[0];
         var raw = claims[p.dataIndex];
-        return raw.name + '<br/>宣称确权资产：' + raw.claim.toLocaleString('en-US', { minimumFractionDigits: 2 }) +
+        return raw.name + '<br/>确权资产（memo）：' + raw.claim.toLocaleString('en-US', { minimumFractionDigits: 2 }) +
           '<br/>接收地址：' + raw.cp;
       }
     },

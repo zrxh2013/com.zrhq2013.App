@@ -66,7 +66,7 @@
     var html = list.map(function (r, i) {
       var nameCell = r.name
         ? '<span class="name-cell">' + esc(r.name) + '</span>'
-        : '<span class="badge warn">转入声明</span>';
+        : '<span class="badge warn">转入 memo</span>';
       var claimCell = r.claim != null
         ? '<span class="claim-val">' + fmtClaim(r.claim) + '</span>'
         : '<span class="memo-empty">—</span>';

@@ -94,22 +94,6 @@
     sup a { color: var(--accent); text-decoration: none; font-size: 0.75em; font-weight: 600; }
     sup a:hover { text-decoration: underline; }
 
-    /* ===== Risk banner ===== */
-    .risk-banner {
-      display: flex; gap: 0.85rem;
-      background: rgba(245, 184, 65, 0.07);
-      border: 1px solid rgba(245, 184, 65, 0.35);
-      border-left: 4px solid var(--amber);
-      border-radius: 10px;
-      padding: 1rem 1.15rem;
-      margin-bottom: 1.8rem;
-    }
-    .risk-banner .risk-icon { flex: none; font-size: 1.15rem; line-height: 1.5; color: var(--amber); }
-    .risk-banner h2 { font-size: 0.95rem; color: var(--amber); margin-bottom: 0.3rem; }
-    .risk-banner p { font-size: 0.85rem; color: var(--ink); }
-    .risk-banner p + p { margin-top: 0.35rem; }
-    .risk-banner .dim { color: var(--muted); }
-
     /* ===== Section headings ===== */
     section { margin-bottom: 2.4rem; }
     .sec-head { display: flex; align-items: baseline; gap: 0.7rem; margin-bottom: 1rem; flex-wrap: wrap; }
@@ -298,15 +282,6 @@
       </p>
     </header>
 
-    <div class="risk-banner" role="alert">
-      <div class="risk-icon">⚠</div>
-      <div>
-        <h2>风险提示：memo 话术与已知「确权提存」类诈骗高度一致</h2>
-        <p>该地址 88 笔转出交易中，<mark class="key">87 笔携带统一模板 memo</mark>，宣称收件人拥有大额「确权资产」，并诱导其「尽快前往提存平台办理提存交接手续」。此类话术与已知的「确权提存 / 民族资产解冻」类骗局特征一致：链上仅转入 0.1 TRX 级别的极小额资金，却宣称数万至上千万的资产。</p>
-        <p class="dim">memo 中的姓名与金额均为发送方单方填写的宣称内容，无任何链上资产佐证。请勿访问相关「提存平台」、勿向陌生地址转账或缴纳「手续费 / 解冻费」。</p>
-      </div>
-    </div>
-
     <main>
       <!-- ===== KPI ===== -->
       <section id="overview">
@@ -348,12 +323,12 @@
           <div class="kpi">
             <div class="k-label">手续费合计</div>
             <div class="k-value">137.015 <small style="font-size:0.6em">TRX</small></div>
-            <div class="k-sub">带宽 / 能量消耗，远超转出本金</div>
+            <div class="k-sub">带宽 / 能量消耗</div>
           </div>
           <div class="kpi">
-            <div class="k-label">Memo 宣称资产总额</div>
+            <div class="k-label">Memo「确权资产」合计</div>
             <div class="k-value c-amber">29,113,291.81</div>
-            <div class="k-sub">单方宣称 · 未证实 · 最大单笔 10,555,858.00</div>
+            <div class="k-sub">来源：memo 文本字段 · 最大单笔 10,555,858.00</div>
           </div>
         </div>
         <div class="profile-strip">
@@ -368,27 +343,27 @@
       <section id="charts">
         <div class="sec-head">
           <h2>交易行为画像</h2>
-          <span class="sec-note">资金归集后批量广播：先收 144.9 TRX，再向 67 个地址各转 0.1 TRX 附带话术 memo</span>
+          <span class="sec-note">先转入 144.900015 TRX，再向 67 个地址各转出 0.1 TRX 并附带 memo</span>
         </div>
         <div class="chart-grid">
           <figure class="chart-figure">
             <figcaption>每小时交易分布（转入 / 转出）</figcaption>
-            <div class="fig-sub">22–23 点密集广播 87 笔，00–03 点间无交易，03:19 收尾 2 笔</div>
+            <div class="fig-sub">22–23 点共 87 笔转出，00–03 点间无交易，03:19 收尾 2 笔</div>
             <div id="chart-timeline" class="chart-box"></div>
           </figure>
           <figure class="chart-figure">
             <figcaption>交易方向占比</figcaption>
-            <div class="fig-sub">转出笔数为转入的 7.3 倍，典型「一对多」广播结构</div>
+            <div class="fig-sub">转出笔数为转入的 7.3 倍，一对多转账结构</div>
             <div id="chart-direction" class="chart-box"></div>
           </figure>
           <figure class="chart-figure">
-            <figcaption>Memo 宣称「确权资产」Top 10（万元）</figcaption>
-            <div class="fig-sub">金额为 memo 文本宣称值，非链上真实资产</div>
+            <figcaption>Memo「确权资产」字段 Top 10（万元）</figcaption>
+            <div class="fig-sub">金额来源：memo 文本「确权资产」字段</div>
             <div id="chart-claims" class="chart-box tall"></div>
           </figure>
           <figure class="chart-figure">
             <figcaption>高频对手方 Top 8（笔数）</figcaption>
-            <div class="fig-sub">TFYN…15N9 收到 8 笔广播转账，为最高频接收地址</div>
+            <div class="fig-sub">TFYN…15N9 共 8 笔交易，为最高频对手方地址</div>
             <div id="chart-cp" class="chart-box tall"></div>
           </figure>
         </div>
@@ -403,12 +378,12 @@
         <div class="tpl-box">
           <div class="tpl-label">标准模板（84 笔完全一致）</div>
           <blockquote>确权提存平台激活地址转账，姓名：<mark class="key">{姓名}</mark>，确权资产：<mark class="key">{金额}</mark>，已广播到账，请尽快前往提存平台办理提存交接手续</blockquote>
-          <div class="tpl-var">另有 4 条变体：1 条含「Qing」字样且结尾截断、1 条尾部附加制表符分隔的「张建仁 / 5,018.60 / 通」、1 条开头截断为「名：王保稳…」、1 条转入 memo 为「确权提存平台通知专用广播地址」（自述广播用途）。</div>
+          <div class="tpl-var">另有 4 条变体：1 条含「Qing」字样且结尾截断、1 条尾部附加制表符分隔的「张建仁 / 5,018.60 / 通」、1 条开头截断为「名：王保稳…」、1 条转入 memo 为「确权提存平台通知专用广播地址」。</div>
         </div>
         <div class="controls">
           <input class="search-input" id="memo-search" type="search" placeholder="搜索姓名 / 地址 / memo 内容…">
           <div class="tab-group">
-            <button class="sort-btn active" id="memo-sort-claim" type="button">按宣称金额 ↓</button>
+            <button class="sort-btn active" id="memo-sort-claim" type="button">按 memo 金额 ↓</button>
             <button class="sort-btn" id="memo-sort-time" type="button">按时间 ↓</button>
           </div>
           <span class="count-note" id="memo-count"></span>
@@ -419,7 +394,7 @@
               <tr>
                 <th>#</th>
                 <th>姓名</th>
-                <th class="num">宣称确权资产</th>
+                <th class="num">确权资产（memo）</th>
                 <th>接收地址</th>
                 <th class="num">实际转账</th>
                 <th>时间（UTC+8）</th>
@@ -485,7 +460,7 @@
           </li>
         </ol>
       </div>
-      <p class="disclaimer">本看板仅展示链上公开数据，不构成任何投资、法律或反诈处置建议。memo 内容由交易发送方自行填写，其真实性未经验证；「确权资产」等表述均为发送方宣称。如需核实，请通过 Tronscan 等官方浏览器逐笔查证。</p>
+      <p class="disclaimer">本看板仅展示链上公开数据；memo 为交易发送方填写的原文，「确权资产」为 memo 文本字段。如需核实，请通过 Tronscan 等官方浏览器逐笔查证。</p>
     </footer>
   </article>
 
