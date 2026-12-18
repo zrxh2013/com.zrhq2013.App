@@ -1,5 +1,9 @@
 // 看板图表初始化（ECharts，颜色全部取自 CSS 变量）
+// 懒加载：图表容器默认隐藏，首次展开「显示全部数据」时由 app.js 调用 initDashCharts()
 (function () {
+  function initAll() {
+    if (window.__dashChartsInited) return;
+    window.__dashChartsInited = true;
   var style = getComputedStyle(document.documentElement);
   var accent = style.getPropertyValue('--accent').trim();
   var accent2 = style.getPropertyValue('--accent2').trim();
@@ -126,4 +130,6 @@
   window.addEventListener('resize', function () {
     charts.forEach(function (c) { c.resize(); });
   });
+  }
+  window.initDashCharts = initAll;
 })();

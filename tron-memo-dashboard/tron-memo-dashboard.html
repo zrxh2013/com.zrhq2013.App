@@ -239,10 +239,48 @@
     footer .sources a { word-break: break-all; }
     .disclaimer { margin-top: 1rem; font-size: 0.76rem; color: var(--muted); }
 
+    /* ===== Lookup ===== */
+    .lookup-box {
+      background: var(--bg2); border: 1px solid var(--rule); border-radius: 12px;
+      padding: 1.1rem 1.2rem; margin-bottom: 1.8rem;
+    }
+    .lookup-head { display: flex; align-items: baseline; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+    .lookup-head h2 {
+      font-size: 1.12rem; font-weight: 700;
+      padding-left: 0.65rem; border-left: 3px solid var(--accent);
+    }
+    .lookup-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .lookup-input {
+      flex: 1 1 260px;
+      background: var(--bg); border: 1px solid var(--rule); border-radius: 10px;
+      color: var(--ink); font-family: var(--font); font-size: 1rem;
+      padding: 0.7rem 0.95rem; outline: none;
+    }
+    .lookup-input:focus { border-color: var(--accent); }
+    .lookup-input::placeholder { color: var(--muted); }
+    .lookup-empty { margin-top: 0.8rem; font-size: 0.82rem; color: var(--muted); }
+    .result-card {
+      margin-top: 0.9rem; background: var(--bg);
+      border: 1px solid var(--accent); border-radius: 10px;
+      padding: 0.9rem 1rem;
+    }
+    .result-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.7rem; }
+    .result-head .name-cell { font-size: 1.05rem; }
+    .result-head .hash-link { margin-left: auto; }
+    .result-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.7rem; margin-bottom: 0.7rem; }
+    .r-label { display: block; font-size: 0.7rem; color: var(--muted); margin-bottom: 0.2rem; }
+    .r-value { font-family: var(--font-mono); font-size: 0.85rem; overflow-wrap: anywhere; }
+    .result-memo {
+      font-size: 0.85rem; overflow-wrap: anywhere;
+      background: var(--bg2); border: 1px solid var(--rule); border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+    }
+
     /* ===== Responsive ===== */
     @media (max-width: 900px) {
       .kpi-grid { grid-template-columns: repeat(2, 1fr); }
       .chart-grid { grid-template-columns: 1fr; }
+      .result-grid { grid-template-columns: repeat(2, 1fr); }
       h1 { font-size: 1.5rem; }
     }
     @media (max-width: 768px) {
@@ -254,6 +292,7 @@
     @media (max-width: 480px) {
       .kpi-grid { grid-template-columns: 1fr; }
       .kpi .k-value { font-size: 1.2rem; }
+      .result-grid { grid-template-columns: 1fr; }
     }
     @media print {
       body { background: var(--bg); padding: 0; }
@@ -283,6 +322,21 @@
     </header>
 
     <main>
+      <!-- ===== Name lookup ===== -->
+      <section id="lookup">
+        <div class="lookup-box">
+          <div class="lookup-head">
+            <h2>姓名查询</h2>
+            <span class="sec-note">默认不展示全部明细 · 输入姓名仅显示对应记录</span>
+          </div>
+          <div class="lookup-row">
+            <input class="lookup-input" id="name-search" type="search" placeholder="输入姓名，跳出对应的那一条记录…" autocomplete="off">
+            <button class="tab-btn" id="show-all" type="button">显示全部数据</button>
+          </div>
+          <div id="lookup-results"></div>
+        </div>
+      </section>
+
       <!-- ===== KPI ===== -->
       <section id="overview">
         <div class="sec-head">
@@ -339,6 +393,7 @@
         </div>
       </section>
 
+      <div id="full-data" hidden>
       <!-- ===== Charts ===== -->
       <section id="charts">
         <div class="sec-head">
@@ -440,6 +495,7 @@
           </table>
         </div>
       </section>
+      </div>
     </main>
 
     <footer>

@@ -164,6 +164,64 @@
     btn.textContent = clamped ? '展开 ▾' : '收起 ▴';
   });
 
+  // --- 姓名查询：首页默认只展示查询结果，不铺全部明细 ---
+  var fullData = document.getElementById('full-data');
+  var showAllBtn = document.getElementById('show-all');
+  var nameInput = document.getElementById('name-search');
+  var lookupResults = document.getElementById('lookup-results');
+  var showAll = false;
+
+  function setShowAll(on) {
+    showAll = on;
+    fullData.hidden = !on;
+    showAllBtn.textContent = on ? '收起全部数据' : '显示全部数据';
+    showAllBtn.classList.toggle('active', on);
+    if (on) {
+      nameInput.value = '';
+      lookupResults.innerHTML = '';
+      if (window.initDashCharts) window.initDashCharts();
+      requestAnimationFrame(function () { window.dispatchEvent(new Event('resize')); });
+    }
+  }
+
+  function renderLookup() {
+    var q = nameInput.value.trim();
+    if (!q) {
+      lookupResults.innerHTML = '<p class="lookup-empty">输入姓名后，此处仅显示该姓名对应的记录；如需浏览全部明细，点击「显示全部数据」。</p>';
+      return;
+    }
+    var hits = D.rows.filter(function (r) { return r.name && r.name.indexOf(q) >= 0; });
+    if (!hits.length) {
+      lookupResults.innerHTML = '<p class="lookup-empty">未找到姓名包含「' + esc(q) + '」的记录。</p>';
+      return;
+    }
+    lookupResults.innerHTML = hits.map(function (r) {
+      return '<div class="result-card">' +
+        '<div class="result-head">' +
+        '<span class="name-cell">' + esc(r.name) + '</span>' +
+        '<span class="badge out">转出</span>' +
+        '<span class="badge ok">成功</span>' +
+        '<a class="hash-link" href="' + txUrl(r.hash) + '" target="_blank" rel="noopener">' + shortHash(r.hash) + ' ↗</a>' +
+        '</div>' +
+        '<div class="result-grid">' +
+        '<div><span class="r-label">确权资产（memo）</span><span class="r-value claim-val">' + fmtClaim(r.claim) + '</span></div>' +
+        '<div><span class="r-label">实际转账</span><span class="r-value">' + fmtAmt(r.amt) + ' ' + esc(r.token) + '</span></div>' +
+        '<div><span class="r-label">时间（UTC+8）</span><span class="r-value">' + esc(r.ts) + '</span></div>' +
+        '<div><span class="r-label">接收地址</span><span class="r-value">' + esc(r.cp) + '</span></div>' +
+        '</div>' +
+        '<span class="r-label">Memo 原文</span>' +
+        '<div class="result-memo">' + esc(r.memo) + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  nameInput.addEventListener('input', function () {
+    if (showAll) setShowAll(false);
+    renderLookup();
+  });
+  showAllBtn.addEventListener('click', function () { setShowAll(!showAll); });
+
   renderMemo();
   renderTx();
+  renderLookup();
 })();
