@@ -1,6 +1,11 @@
 // 看板图表初始化（ECharts，颜色全部取自 CSS 变量）
 // 懒加载：图表容器默认隐藏，首次展开「显示全部数据」时由 app.js 调用 initDashCharts()
 (function () {
+  var charts = [];
+  window.addEventListener('resize', function () {
+    charts.forEach(function (c) { c.resize(); });
+  });
+
   function initAll() {
     if (window.__dashChartsInited) return;
     window.__dashChartsInited = true;
@@ -15,7 +20,6 @@
   var amber = style.getPropertyValue('--amber').trim();
 
   var D = window.DASH_DATA;
-  var charts = [];
 
   function make(id, option) {
     var el = document.getElementById(id);
@@ -127,9 +131,12 @@
     ]
   });
 
-  window.addEventListener('resize', function () {
-    charts.forEach(function (c) { c.resize(); });
-  });
   }
   window.initDashCharts = initAll;
+  // 更换查询地址后销毁旧图表，下次展开时按新数据重建
+  window.refreshDashCharts = function () {
+    charts.forEach(function (c) { c.dispose(); });
+    charts.length = 0;
+    window.__dashChartsInited = false;
+  };
 })();

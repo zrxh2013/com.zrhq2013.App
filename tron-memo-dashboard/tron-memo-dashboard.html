@@ -90,6 +90,18 @@
     }
     .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
     .ext-link { font-size: 0.82rem; white-space: nowrap; }
+    .addr-switch { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.7rem; }
+    .addr-input {
+      flex: 1 1 320px;
+      background: var(--bg2); border: 1px solid var(--rule); border-radius: 8px;
+      color: var(--ink); font-family: var(--font-mono); font-size: 0.82rem;
+      padding: 0.5rem 0.8rem; outline: none;
+    }
+    .addr-input:focus { border-color: var(--accent); }
+    .addr-input::placeholder { color: var(--muted); font-family: var(--font); }
+    .addr-status { margin-top: 0.45rem; font-size: 0.78rem; color: var(--muted); min-height: 1.3em; }
+    .addr-status.err { color: var(--accent2); }
+    .addr-status.ok { color: var(--green); }
     .meta-line { margin-top: 0.7rem; font-size: 0.8rem; color: var(--muted); }
     sup a { color: var(--accent); text-decoration: none; font-size: 0.75em; font-weight: 600; }
     sup a:hover { text-decoration: underline; }
@@ -313,8 +325,14 @@
           <span class="addr-text" id="addr-text">THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4</span>
           <button class="copy-btn" id="copy-addr" type="button">复制</button>
         </span>
-        <a class="ext-link" href="https://tronscan.org/#/address/THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4" target="_blank" rel="noopener">在 Tronscan 查看 ↗</a>
+        <a class="ext-link" id="addr-ext" href="https://tronscan.org/#/address/THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4" target="_blank" rel="noopener">在 Tronscan 查看 ↗</a>
       </div>
+      <div class="addr-switch">
+        <input class="addr-input" id="addr-input" type="text" spellcheck="false" autocomplete="off"
+          placeholder="输入其他 TRON 地址（T 开头 34 位），更换查询对象…">
+        <button class="tab-btn" id="addr-go" type="button">查询该地址</button>
+      </div>
+      <p class="addr-status" id="addr-status">可更换查询地址，数据实时来自链上 API。</p>
       <p class="meta-line">
         数据来源：TronScan 交易 API<sup><a href="#cite-1">[1]</a></sup> · TronGrid 账户 RPC<sup><a href="#cite-2">[2]</a></sup>
         &nbsp;|&nbsp; 查询时间：<span id="b-query"></span>（UTC+8）&nbsp;|&nbsp; 页面时间均为 UTC+8
@@ -504,7 +522,7 @@
         <ol>
           <li id="cite-1">
             <span class="src-title">TronScan 交易 API — 该地址全部交易（含 memo / data 字段），抓取于 <span id="b-srcdate"></span>。</span>
-            <a class="src-url" href="https://apilist.tronscanapi.com/api/transaction?sort=-timestamp&amp;count=true&amp;limit=50&amp;start=0&amp;address=THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4" target="_blank" rel="noopener">https://apilist.tronscanapi.com/api/transaction?address=THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4</a>
+            <a class="src-url" id="cite-1-url" href="https://apilist.tronscanapi.com/api/transaction?sort=-timestamp&amp;count=true&amp;limit=50&amp;start=0&amp;address=THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4" target="_blank" rel="noopener">https://apilist.tronscanapi.com/api/transaction?address=THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4</a>
           </li>
           <li id="cite-2">
             <span class="src-title">TronGrid 主网 RPC（wallet/getaccount）— 账户余额与创建时间。</span>
@@ -512,7 +530,7 @@
           </li>
           <li id="cite-3">
             <span class="src-title">Tronscan 地址页 — 可在线核对每笔交易与 memo。</span>
-            <a class="src-url" href="https://tronscan.org/#/address/THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4" target="_blank" rel="noopener">https://tronscan.org/#/address/THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4</a>
+            <a class="src-url" id="cite-3-url" href="https://tronscan.org/#/address/THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4" target="_blank" rel="noopener">https://tronscan.org/#/address/THFzHJ4BoNpWZrp7V7xc9DQyR8dDMAG9W4</a>
           </li>
         </ol>
       </div>

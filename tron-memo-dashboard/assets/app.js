@@ -43,7 +43,9 @@
     var std = rows.filter(function (r) { return r.memo && stdRe.test(r.memo); }).length;
 
     setText('b-query', m.queryTime);
-    setText('b-created', '地址创建于 ' + m.created.slice(0, 16) + ' · 首末交易跨度 ' + spanText(m.firstTx, m.lastTx));
+    setText('b-created', m.created
+      ? '地址创建于 ' + m.created.slice(0, 16) + (m.firstTx ? ' · 首末交易跨度 ' + spanText(m.firstTx, m.lastTx) : '')
+      : '该地址暂无链上交易记录');
     setText('b-balance', fmtAmt(m.balance));
     setText('b-total', m.total);
     setText('b-total-sub', ok + ' / ' + m.total + ' 成功（SUCCESS）');
@@ -58,16 +60,16 @@
     setText('b-fee', fmtAmt(m.feeTrx));
     setText('b-claim', fmtClaim(m.claimSum));
     setText('b-claim-sub', '来源：memo 文本字段 · 最大单笔 ' + fmtClaim(m.claimMax));
-    setText('p-created', m.created);
-    setText('p-first', m.firstTx);
-    setText('p-last', m.lastTx);
-    setText('p-trc10', m.trc10.map(function (t) { return t.token + ' ' + fmtAmt(t.amt); }).join(' / '));
+    setText('p-created', m.created || '—');
+    setText('p-first', m.firstTx || '—');
+    setText('p-last', m.lastTx || '—');
+    setText('p-trc10', m.trc10.map(function (t) { return t.token + ' ' + fmtAmt(t.amt); }).join(' / ') || '无');
     setText('b-cnote', '转入 ' + m.inCount + ' 笔 / 转出 ' + m.outCount + ' 笔 · 其中 ' + outMemo + ' 笔转出附带 memo');
     var peak = D.hourly.slice().sort(function (a, b) { return (b.in + b.out) - (a.in + a.out); })[0];
-    setText('b-c1', D.hourly.length + ' 个活跃小时段 · 峰值 ' + peak.h + '（' + (peak.in + peak.out) + ' 笔）');
-    setText('b-c2', '转出笔数为转入的 ' + (m.outCount / m.inCount).toFixed(1) + ' 倍');
+    setText('b-c1', peak ? D.hourly.length + ' 个活跃小时段 · 峰值 ' + peak.h + '（' + (peak.in + peak.out) + ' 笔）' : '暂无交易');
+    setText('b-c2', m.inCount ? '转出笔数为转入的 ' + (m.outCount / m.inCount).toFixed(1) + ' 倍' : '暂无转入交易');
     var t0 = D.topCp[0];
-    setText('b-c4', shortAddr(t0.cp) + ' 共 ' + t0.n + ' 笔交易，为最高频对手方地址');
+    setText('b-c4', t0 ? shortAddr(t0.cp) + ' 共 ' + t0.n + ' 笔交易，为最高频对手方地址' : '暂无对手方交易');
     setText('b-mnote', m.memoCount + ' 条 memo 全量解析');
     setText('b-std', std);
     setText('b-tplvar', '其余 ' + (m.memoCount - std) + ' 条为变体 / 截断 / 其他文本，明细中按原文完整保留。');
@@ -98,12 +100,15 @@
   });
 
   // --- Memo 看板 ---
-  var memoRows = D.rows.filter(function (r) { return r.memo; }).map(function (r) {
-    return {
-      name: r.name, claim: r.claim, cp: r.cp, amt: r.amt, token: r.token,
-      ts: r.ts, hash: r.hash, dir: r.dir, memo: r.memo
-    };
-  });
+  function buildMemoRows() {
+    return D.rows.filter(function (r) { return r.memo; }).map(function (r) {
+      return {
+        name: r.name, claim: r.claim, cp: r.cp, amt: r.amt, token: r.token,
+        ts: r.ts, hash: r.hash, dir: r.dir, memo: r.memo
+      };
+    });
+  }
+  var memoRows = buildMemoRows();
   var memoSort = 'claim';
   var memoQuery = '';
 
@@ -196,7 +201,9 @@
         '<td class="num">' + fmtAmt(r.amt) + '</td>' +
         '<td><span class="badge token">' + esc(r.token) + '</span></td>' +
         '<td class="memo-cell">' + memoCellHtml(r.memo) + '</td>' +
-        '<td><span class="badge ok">成功</span></td>' +
+        '<td>' + (r.ret === 'SUCCESS'
+          ? '<span class="badge ok">成功</span>'
+          : '<span class="badge warn">' + esc(r.ret || '未知') + '</span>') + '</td>' +
         '<td><a class="hash-link" href="' + txUrl(r.hash) + '" target="_blank" rel="noopener" title="' + esc(r.hash) + '">' + shortHash(r.hash) + ' ↗</a></td>' +
         '</tr>';
     }).join('');
@@ -259,15 +266,17 @@
       return '<div class="result-card">' +
         '<div class="result-head">' +
         '<span class="name-cell">' + esc(r.name) + '</span>' +
-        '<span class="badge out">转出</span>' +
-        '<span class="badge ok">成功</span>' +
+        '<span class="badge ' + (r.dir === 'OUT' ? 'out' : 'in') + '">' + (r.dir === 'OUT' ? '转出' : '转入') + '</span>' +
+        (r.ret === 'SUCCESS'
+          ? '<span class="badge ok">成功</span>'
+          : '<span class="badge warn">' + esc(r.ret || '未知') + '</span>') +
         '<a class="hash-link" href="' + txUrl(r.hash) + '" target="_blank" rel="noopener">' + shortHash(r.hash) + ' ↗</a>' +
         '</div>' +
         '<div class="result-grid">' +
         '<div><span class="r-label">确权资产（memo）</span><span class="r-value claim-val">' + fmtClaim(r.claim) + '</span></div>' +
         '<div><span class="r-label">实际转账</span><span class="r-value">' + fmtAmt(r.amt) + ' ' + esc(r.token) + '</span></div>' +
         '<div><span class="r-label">时间（UTC+8）</span><span class="r-value">' + esc(r.ts) + '</span></div>' +
-        '<div><span class="r-label">接收地址</span><span class="r-value">' + esc(r.cp) + '</span></div>' +
+        '<div><span class="r-label">' + (r.dir === 'OUT' ? '接收地址' : '发送地址') + '</span><span class="r-value">' + esc(r.cp) + '</span></div>' +
         '</div>' +
         '<span class="r-label">Memo 原文</span>' +
         '<div class="result-memo">' + esc(r.memo) + '</div>' +
@@ -280,6 +289,184 @@
     renderLookup();
   });
   showAllBtn.addEventListener('click', function () { setShowAll(!showAll); });
+
+  // --- 更换查询地址：实时拉取链上数据并重建整个看板 ---
+  var addrInput = document.getElementById('addr-input');
+  var addrGo = document.getElementById('addr-go');
+  var addrStatus = document.getElementById('addr-status');
+  var API_BASE = location.protocol === 'file:' ? 'http://localhost:8899' : '';
+  var addrBusy = false;
+  addrInput.value = ADDR;
+
+  function setStatus(msg, cls) {
+    addrStatus.textContent = msg;
+    addrStatus.className = 'addr-status' + (cls ? ' ' + cls : '');
+  }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTs(ms) {
+    var d = new Date(ms + 8 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) +
+      ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
+  }
+  function hexToUtf8(hex) {
+    if (!hex) return '';
+    var bytes = new Uint8Array(hex.length >> 1);
+    for (var i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+  function parseTx(t, addr) {
+    var dir = t.ownerAddress === addr ? 'OUT' : 'IN';
+    var ti = t.tokenInfo || {};
+    var dec = ti.tokenDecimal != null ? ti.tokenDecimal : 6;
+    var memo = t.data || hexToUtf8(t.dataHex);
+    var name = null, claim = null;
+    var mm = /名：([^，\t]+)，确权资产：([\d,]+\.?\d*)/.exec(memo || '');
+    if (mm) { name = mm[1]; claim = parseFloat(mm[2].replace(/,/g, '')); }
+    return {
+      hash: t.hash, ts: fmtTs(t.timestamp), dir: dir,
+      cp: dir === 'OUT' ? t.toAddress : t.ownerAddress,
+      amt: Number(t.amount || 0) / Math.pow(10, dec),
+      token: ti.tokenAbbr || 'trx',
+      memo: memo || '', name: name, claim: claim,
+      ret: t.contractRet || '', block: t.block,
+      fee: (t.cost || {}).fee || 0
+    };
+  }
+  function buildData(addr, txs, account) {
+    var rows = txs.map(function (t) { return parseTx(t, addr); });
+    rows.sort(function (a, b) { return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0; });
+    var inCount = 0, outCount = 0, trxIn = 0, trxOut = 0, feeSun = 0;
+    var memoCount = 0, namedCount = 0, claimSum = 0, claimMax = 0;
+    var cpSet = {}, cpMap = {}, hourMap = {}, trc10 = [], claims = [];
+    rows.forEach(function (r) {
+      cpSet[r.cp] = 1;
+      var c = cpMap[r.cp] || (cpMap[r.cp] = { cp: r.cp, n: 0, in: 0, out: 0 });
+      c.n++;
+      if (r.dir === 'IN') {
+        inCount++; c.in++;
+        if (r.token === 'trx') trxIn += r.amt;
+        else trc10.push({ token: r.token, amt: r.amt, cp: r.cp, ts: r.ts, hash: r.hash });
+      } else {
+        outCount++; c.out++;
+        if (r.token === 'trx') trxOut += r.amt;
+      }
+      feeSun += r.fee;
+      if (r.memo) memoCount++;
+      if (r.name) namedCount++;
+      if (r.claim != null) {
+        claimSum += r.claim;
+        if (r.claim > claimMax) claimMax = r.claim;
+        claims.push(r);
+      }
+      var hk = r.ts.slice(5, 13) + ':00';
+      var h = hourMap[hk] || (hourMap[hk] = { h: hk, in: 0, out: 0, ts: r.ts });
+      if (r.dir === 'IN') h.in++; else h.out++;
+    });
+    var hourly = Object.keys(hourMap).map(function (k) { return hourMap[k]; })
+      .sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
+    hourly.forEach(function (h) { delete h.ts; });
+    var topClaims = claims.slice().sort(function (a, b) { return b.claim - a.claim; }).slice(0, 10)
+      .map(function (r) { return { name: r.name, claim: r.claim, cp: r.cp, hash: r.hash, ts: r.ts }; });
+    var topCp = Object.keys(cpMap).map(function (k) { return cpMap[k]; })
+      .sort(function (a, b) { return b.n - a.n; }).slice(0, 8);
+    return {
+      meta: {
+        address: addr,
+        balance: account && account.balance != null ? account.balance / 1e6 : 0,
+        created: account && account.create_time ? fmtTs(account.create_time) : (rows.length ? rows[rows.length - 1].ts : ''),
+        firstTx: rows.length ? rows[rows.length - 1].ts : '',
+        lastTx: rows.length ? rows[0].ts : '',
+        total: rows.length, inCount: inCount, outCount: outCount,
+        trxIn: trxIn, trxOut: trxOut, feeTrx: feeSun / 1e6,
+        cpCount: Object.keys(cpSet).length,
+        memoCount: memoCount, namedCount: namedCount,
+        claimSum: claimSum, claimMax: claimMax,
+        trc10: trc10,
+        queryTime: fmtTs(Date.now()).slice(0, 16)
+      },
+      hourly: hourly, topClaims: topClaims, topCp: topCp, rows: rows
+    };
+  }
+  function fetchJson(url, opts) {
+    return fetch(url, opts).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    });
+  }
+  function loadAddress(addr) {
+    if (addrBusy) return;
+    addrBusy = true;
+    addrGo.disabled = true;
+    setStatus('正在查询 ' + addr + ' …', '');
+    var txs = [], start = 0, total = Infinity, pages = 0;
+    function nextPage() {
+      var url = API_BASE + '/txapi/api/transaction?sort=-timestamp&count=true&limit=50&start=' + start + '&address=' + addr;
+      return fetchJson(url).then(function (j) {
+        var list = j.data || [];
+        if (j.total != null) total = j.total;
+        txs = txs.concat(list);
+        pages++;
+        setStatus('正在查询 ' + addr + ' … 已获取 ' + txs.length + ' / ' + (total === Infinity ? '?' : total) + ' 笔', '');
+        if (list.length && txs.length < total && pages < 20) { start += 50; return nextPage(); }
+      });
+    }
+    nextPage()
+      .then(function () {
+        return fetchJson(API_BASE + '/grid/wallet/getaccount', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ address: addr, visible: true })
+        }).catch(function () { return {}; });
+      })
+      .then(function (account) {
+        var nd = buildData(addr, txs, account);
+        D = nd; ADDR = addr; window.DASH_DATA = nd;
+        memoRows = buildMemoRows();
+        txFilter = 'all'; txQuery = ''; memoQuery = '';
+        document.getElementById('tx-search').value = '';
+        document.getElementById('memo-search').value = '';
+        document.querySelectorAll('#tx-tabs .tab-btn').forEach(function (b) {
+          b.classList.toggle('active', b.dataset.filter === 'all');
+        });
+        nameInput.value = '';
+        fillStats(); renderMemo(); renderTx(); renderLookup();
+        document.getElementById('addr-text').textContent = addr;
+        document.getElementById('addr-ext').href = addrUrl(addr);
+        document.title = '波场交易与 Memo 看板 · ' + shortAddr(addr);
+        var c1 = document.getElementById('cite-1-url');
+        c1.href = 'https://apilist.tronscanapi.com/api/transaction?sort=-timestamp&count=true&limit=50&start=0&address=' + addr;
+        c1.textContent = 'https://apilist.tronscanapi.com/api/transaction?address=' + addr;
+        var c3 = document.getElementById('cite-3-url');
+        c3.href = addrUrl(addr); c3.textContent = addrUrl(addr);
+        addrInput.value = addr;
+        if (window.refreshDashCharts) window.refreshDashCharts();
+        if (showAll && window.initDashCharts) {
+          window.initDashCharts();
+          requestAnimationFrame(function () { window.dispatchEvent(new Event('resize')); });
+        }
+        var trunc = txs.length < total ? '（仅加载前 ' + txs.length + ' 笔）' : '';
+        setStatus('已切换至 ' + addr + ' · 共 ' + nd.meta.total + ' 笔交易' + trunc + '（' + nd.meta.queryTime + ' UTC+8）', 'ok');
+      })
+      .catch(function (err) {
+        var hint = location.protocol === 'file:'
+          ? '请先运行 /workspace/preview/start.sh 启动本地服务，并通过 http://localhost:8899 访问。'
+          : '请检查网络或稍后重试。';
+        setStatus('查询失败：' + err.message + '。' + hint, 'err');
+      })
+      .then(function () { addrBusy = false; addrGo.disabled = false; });
+  }
+  addrGo.addEventListener('click', function () {
+    var v = addrInput.value.trim();
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(v)) {
+      setStatus('地址格式不正确：应为 T 开头的 34 位 Base58 地址。', 'err');
+      return;
+    }
+    if (v === ADDR) { setStatus('当前已在查询该地址。', ''); return; }
+    loadAddress(v);
+  });
+  addrInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') addrGo.click();
+  });
 
   fillStats();
   renderMemo();
