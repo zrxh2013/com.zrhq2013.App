@@ -52,7 +52,8 @@
     setText('b-in', m.inCount);
     setText('b-in-sub', fmtAmt(m.trxIn) + ' TRX + ' + m.trc10.length + ' 笔 TRC10');
     setText('b-out', m.outCount);
-    setText('b-out-sub', '合计 ' + fmtAmt(m.trxOut) + ' TRX · 其中 ' + outMemo + ' 笔带 memo');
+    var t20 = (m.trc20Out || []).map(function (x) { return fmtAmt(x.amt) + ' ' + x.token; }).join(' + ');
+    setText('b-out-sub', '合计 ' + fmtAmt(m.trxOut) + ' TRX' + (t20 ? ' + ' + t20 : '') + ' · 其中 ' + outMemo + ' 笔带 memo');
     setText('b-memo', m.memoCount);
     setText('b-memo-sub', m.namedCount + ' 笔含「姓名 + 确权资产」字段');
     setText('b-cp', m.cpCount);
@@ -101,7 +102,8 @@
 
   // --- Memo 看板 ---
   function buildMemoRows() {
-    return D.rows.filter(function (r) { return r.memo; }).map(function (r) {
+    // 已配对到实际转账的登记行不重复展示，memo 看板按真实下发呈现
+    return D.rows.filter(function (r) { return r.memo && !r.paired; }).map(function (r) {
       return {
         name: r.name, claim: r.claim, cp: r.cp, amt: r.amt, token: r.token,
         ts: r.ts, hash: r.hash, dir: r.dir, memo: r.memo
@@ -258,7 +260,8 @@
       lookupResults.innerHTML = '<p class="lookup-empty">输入姓名后，此处仅显示该姓名对应的记录；如需浏览全部明细，点击「显示全部数据」。</p>';
       return;
     }
-    var hits = D.rows.filter(function (r) { return r.name && r.name.indexOf(q) >= 0; });
+    // 跳过已配对的登记行，直接展示其对应的真实代币转账（金额 / 收款地址）
+    var hits = D.rows.filter(function (r) { return r.name && !r.paired && r.name.indexOf(q) >= 0; });
     if (!hits.length) {
       lookupResults.innerHTML = '<p class="lookup-empty">未找到姓名包含「' + esc(q) + '」的记录。</p>';
       return;
@@ -347,12 +350,29 @@
       kind: (t.contractType === 31 || t.contractType === 32) ? 'contract' : 'transfer'
     };
   }
-  function buildData(addr, txs, account) {
-    var rows = txs.map(function (t) { return parseTx(t, addr); });
+  function buildData(addr, rows, account, tmap, pair) {
+    // 合并合约调用触发的 TRC20 实际转账（金额 / 代币 / 真实收付地址）
+    rows.forEach(function (r) {
+      var tm = tmap[r.hash];
+      if (tm) {
+        r.amt = tm.amt; r.token = tm.token; r.cp = tm.cp; r.dir = tm.dir;
+        if (tm.ret) r.ret = tm.ret;
+        r.tokenContract = tm.contract; r.tokenName = tm.tokenName;
+      }
+      var p = pair[r.hash];
+      if (p && !r.name) { r.name = p.name; r.claim = p.claim; r.memo = p.memo; }
+    });
+    // 标记已配对到实际转账的登记行：查询 / memo 看板只呈现真实转账，确权资产不重复累计
+    var byHash = {};
+    rows.forEach(function (r) { byHash[r.hash] = r; });
+    Object.keys(pair).forEach(function (th) {
+      var p = pair[th];
+      if (byHash[th] && p.reg && byHash[p.reg]) byHash[p.reg].paired = th;
+    });
     rows.sort(function (a, b) { return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0; });
     var inCount = 0, outCount = 0, trxIn = 0, trxOut = 0, feeSun = 0;
     var memoCount = 0, namedCount = 0, claimSum = 0, claimMax = 0;
-    var cpSet = {}, cpMap = {}, hourMap = {}, trc10 = [], claims = [];
+    var cpSet = {}, cpMap = {}, hourMap = {}, trc10 = [], claims = [], trc20Out = {};
     rows.forEach(function (r) {
       cpSet[r.cp] = 1;
       var c = cpMap[r.cp] || (cpMap[r.cp] = { cp: r.cp, n: 0, in: 0, out: 0 });
@@ -360,15 +380,19 @@
       if (r.dir === 'IN') {
         inCount++; c.in++;
         if (r.token === 'trx') trxIn += r.amt;
-        else trc10.push({ token: r.token, amt: r.amt, cp: r.cp, ts: r.ts, hash: r.hash });
+        else if (!r.tokenContract) trc10.push({ token: r.token, amt: r.amt, cp: r.cp, ts: r.ts, hash: r.hash });
       } else {
         outCount++; c.out++;
         if (r.token === 'trx') trxOut += r.amt;
+        if (r.tokenContract) {
+          var e = trc20Out[r.token] || (trc20Out[r.token] = { token: r.token, amt: 0, n: 0 });
+          e.amt += r.amt; e.n++;
+        }
       }
       feeSun += r.fee;
       if (r.memo) memoCount++;
       if (r.name) namedCount++;
-      if (r.claim != null) {
+      if (r.claim != null && !r.paired) {
         claimSum += r.claim;
         if (r.claim > claimMax) claimMax = r.claim;
         claims.push(r);
@@ -397,6 +421,7 @@
         memoCount: memoCount, namedCount: namedCount,
         claimSum: claimSum, claimMax: claimMax,
         trc10: trc10,
+        trc20Out: Object.keys(trc20Out).map(function (k) { return trc20Out[k]; }),
         queryTime: fmtTs(Date.now()).slice(0, 16)
       },
       hourly: hourly, topClaims: topClaims, topCp: topCp, rows: rows
@@ -406,6 +431,99 @@
     return fetch(url, opts).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
+    });
+  }
+  // 合约调用本身金额为 0，实际代币转移在 TRC20 Transfer 事件里：
+  // 按候选合约查转账列表合并真实金额，再用登记合约事件 topics[2] 把姓名/确权资产配对到实际转账
+  function enrichTransfers(addr, rows) {
+    var cands = {};
+    rows.forEach(function (r) {
+      if (r.kind === 'contract' && r.dir === 'OUT' && r.cp) cands[r.cp] = 1;
+    });
+    var tmap = {};
+    var chain = Promise.resolve();
+    Object.keys(cands).forEach(function (c) {
+      chain = chain.then(function () {
+        var start = 0, total = Infinity, pages = 0, got = 0;
+        function pg() {
+          return fetchJson(API_BASE + '/txapi/api/token_trc20/transfers?contract_address=' + c +
+            '&address=' + addr + '&sort=-timestamp&count=true&limit=50&start=' + start)
+            .then(function (j) {
+              var list = j.token_transfers || [];
+              if (j.total != null) total = j.total;
+              list.forEach(function (t) {
+                if (tmap[t.transaction_id]) return;
+                var ti = t.tokenInfo || {};
+                var dec = ti.tokenDecimal != null ? ti.tokenDecimal : 6;
+                var out = t.from_address === addr;
+                tmap[t.transaction_id] = {
+                  amt: Number(t.quant || 0) / Math.pow(10, dec),
+                  token: ti.tokenAbbr || 'TRC20', tokenName: ti.tokenName || '',
+                  cp: out ? t.to_address : t.from_address,
+                  dir: out ? 'OUT' : 'IN',
+                  ret: t.finalResult || t.contractRet || '', contract: c
+                };
+              });
+              got += list.length; pages++;
+              if (list.length && got < total && pages < 20) { start += 50; return pg(); }
+            }).catch(function () {});
+        }
+        return pg();
+      });
+    });
+    return chain.then(function () {
+      var named = rows.filter(function (r) {
+        return r.kind === 'contract' && r.name && !tmap[r.hash];
+      }).slice(0, 300);
+      var pair = {}, i = 0;
+      function worker() {
+        if (i >= named.length) return Promise.resolve();
+        var r = named[i++];
+        return fetchJson(API_BASE + '/grid/wallet/gettransactioninfobyid', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value: r.hash })
+        }).then(function (info) {
+          (info.log || []).forEach(function (l) {
+            if (l.topics && l.topics.length >= 3) {
+              pair[l.topics[2]] = { name: r.name, claim: r.claim, memo: r.memo, reg: r.hash };
+            }
+          });
+        }).catch(function () {}).then(worker);
+      }
+      var workers = [];
+      for (var k = 0; k < 8 && k < named.length; k++) workers.push(worker());
+      return Promise.all(workers).then(function () {
+        // 兜底：事件未指向真实转账的登记，按「金额唯一相等 + 时间最接近」配对到实际 TRC20 转账
+        var rowHash = {};
+        rows.forEach(function (r) { rowHash[r.hash] = r; });
+        var matchedReg = {}, used = {};
+        Object.keys(pair).forEach(function (th) {
+          if (rowHash[th]) { matchedReg[pair[th].reg] = 1; used[th] = 1; }
+        });
+        var unnamedTr = [];
+        Object.keys(tmap).forEach(function (th) {
+          var tm = tmap[th];
+          if (tm.dir === 'OUT' && !used[th] && rowHash[th]) {
+            unnamedTr.push({ hash: th, amt: tm.amt, ts: rowHash[th].ts });
+          }
+        });
+        function tsMs(s) { return new Date(s.replace(' ', 'T') + '+08:00').getTime(); }
+        named.filter(function (r) { return !matchedReg[r.hash]; })
+          .sort(function (a, b) { return a.ts < b.ts ? -1 : 1; })
+          .forEach(function (g) {
+            var cands = unnamedTr.filter(function (t) {
+              return !used[t.hash] && Math.abs(t.amt - g.claim) < 0.005;
+            });
+            if (!cands.length) return;
+            var best = cands.reduce(function (a, b) {
+              return Math.abs(tsMs(g.ts) - tsMs(b.ts)) < Math.abs(tsMs(g.ts) - tsMs(a.ts)) ? b : a;
+            });
+            pair[best.hash] = { name: g.name, claim: g.claim, memo: g.memo, reg: g.hash };
+            used[best.hash] = 1;
+          });
+        return { tmap: tmap, pair: pair };
+      });
     });
   }
   function loadAddress(addr) {
@@ -427,14 +545,20 @@
     }
     nextPage()
       .then(function () {
-        return fetchJson(API_BASE + '/grid/wallet/getaccount', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ address: addr, visible: true })
-        }).catch(function () { return {}; });
+        var rows0 = txs.map(function (t) { return parseTx(t, addr); });
+        setStatus('正在解析 ' + addr + ' 的合约转账与备注…', '');
+        return Promise.all([
+          fetchJson(API_BASE + '/grid/wallet/getaccount', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ address: addr, visible: true })
+          }).catch(function () { return {}; }),
+          enrichTransfers(addr, rows0)
+        ]).then(function (res) {
+          return buildData(addr, rows0, res[0], res[1].tmap, res[1].pair);
+        });
       })
-      .then(function (account) {
-        var nd = buildData(addr, txs, account);
+      .then(function (nd) {
         D = nd; ADDR = addr; window.DASH_DATA = nd;
         memoRows = buildMemoRows();
         txFilter = 'all'; txQuery = ''; memoQuery = '';
