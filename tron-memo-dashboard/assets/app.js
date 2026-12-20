@@ -191,9 +191,10 @@
         r.token.toLowerCase().indexOf(q) >= 0;
     });
     var html = list.map(function (r) {
-      var dirBadge = r.dir === 'IN'
+      var dirBadge = (r.dir === 'IN'
         ? '<span class="badge in">转入</span>'
-        : '<span class="badge out">转出</span>';
+        : '<span class="badge out">转出</span>') +
+        (r.kind === 'contract' ? ' <span class="badge warn">合约调用</span>' : '');
       return '<tr>' +
         '<td class="mono" style="white-space:nowrap;font-size:0.74rem">' + esc(r.ts) + '</td>' +
         '<td>' + dirBadge + '</td>' +
@@ -267,6 +268,7 @@
         '<div class="result-head">' +
         '<span class="name-cell">' + esc(r.name) + '</span>' +
         '<span class="badge ' + (r.dir === 'OUT' ? 'out' : 'in') + '">' + (r.dir === 'OUT' ? '转出' : '转入') + '</span>' +
+        (r.kind === 'contract' ? '<span class="badge warn">合约调用</span>' : '') +
         (r.ret === 'SUCCESS'
           ? '<span class="badge ok">成功</span>'
           : '<span class="badge warn">' + esc(r.ret || '未知') + '</span>') +
@@ -314,14 +316,26 @@
     for (var i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
     return new TextDecoder('utf-8').decode(bytes);
   }
+  // 智能合约调用（contractType 31/32）的文本写在 contractData.data 里，提取其中的可读文本段
+  function calldataText(cd) {
+    var h = (cd || {}).data || '';
+    if (!h) return '';
+    var s = hexToUtf8(h);
+    var keep = [];
+    s.split(/[\ufffd\x00-\x1f\x7f-\x9f]+/).forEach(function (seg) {
+      seg = seg.trim();
+      if (seg.length >= 6 && (/[\u4e00-\u9fff]/.test(seg) || seg.indexOf('http://') >= 0 || seg.indexOf('https://') >= 0)) keep.push(seg);
+    });
+    return keep.join('\n');
+  }
   function parseTx(t, addr) {
     var dir = t.ownerAddress === addr ? 'OUT' : 'IN';
     var ti = t.tokenInfo || {};
     var dec = ti.tokenDecimal != null ? ti.tokenDecimal : 6;
-    var memo = t.data || hexToUtf8(t.dataHex);
+    var memo = t.data || hexToUtf8(t.dataHex) || calldataText(t.contractData);
     var name = null, claim = null;
-    var mm = /名：([^，\t]+)，确权资产：([\d,]+\.?\d*)/.exec(memo || '');
-    if (mm) { name = mm[1]; claim = parseFloat(mm[2].replace(/,/g, '')); }
+    var mm = /名：([^，\t|]+?)[\s|，]*确权资产：([\d,]+\.?\d*)/.exec(memo || '');
+    if (mm) { name = mm[1].trim(); claim = parseFloat(mm[2].replace(/,/g, '')); }
     return {
       hash: t.hash, ts: fmtTs(t.timestamp), dir: dir,
       cp: dir === 'OUT' ? t.toAddress : t.ownerAddress,
@@ -329,7 +343,8 @@
       token: ti.tokenAbbr || 'trx',
       memo: memo || '', name: name, claim: claim,
       ret: t.contractRet || '', block: t.block,
-      fee: (t.cost || {}).fee || 0
+      fee: (t.cost || {}).fee || 0,
+      kind: (t.contractType === 31 || t.contractType === 32) ? 'contract' : 'transfer'
     };
   }
   function buildData(addr, txs, account) {
