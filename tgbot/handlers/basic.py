@@ -21,6 +21,12 @@ HELP_TEXT = """<b>命令列表</b>
 /id - 查看当前 chat / 用户 id
 /roll [上限] - 掷骰子（原生动画）或随机数
 /poll 问题 | 选项A | 选项B - 发起投票
+/weather 城市名 - 查天气
+/rate USD CNY 100 - 汇率换算
+
+🔎 内联模式
+在任意聊天输入 @机器人用户名 关键词，
+可快捷发送模板消息（需 BotFather /setinline 开通）
 
 📝 FSM 表单
 /form - 多步填写姓名和年龄
@@ -29,6 +35,7 @@ HELP_TEXT = """<b>命令列表</b>
 /remind 1h30m 喝水 - 定时提醒（支持 h/m/s 组合）
 /reminds - 查看我的提醒
 /remind_del 1 - 删除第 1 条提醒
+提醒已持久化到 SQLite，重启不丢失
 /subscribe - 订阅每日 09:00 推送
 /unsubscribe - 退订推送
 /broadcast 内容 - 推送给所有订阅者（仅管理员）

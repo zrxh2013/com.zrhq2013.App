@@ -17,7 +17,7 @@ from config import (
     WEBHOOK_SECRET,
     WEBHOOK_URL,
 )
-from handlers import admin, basic, extras, form, reminder
+from handlers import admin, apis, basic, extras, form, inline_mode, reminder
 from middlewares.throttle import ThrottlingMiddleware
 from services.scheduler import scheduler
 
@@ -69,8 +69,15 @@ async def main() -> None:
     dp.message.middleware(ThrottlingMiddleware())
 
     # 顺序重要：form/reminder/admin/extras 在前，basic 的回显兜底必须放最后
+    # inline_mode 处理 inline_query 类型更新，与其他路由互不影响
     dp.include_routers(
-        form.router, reminder.router, admin.router, extras.router, basic.router
+        form.router,
+        reminder.router,
+        admin.router,
+        apis.router,
+        extras.router,
+        inline_mode.router,
+        basic.router,
     )
 
     reminder.setup_reminder_jobs(bot)
