@@ -24,6 +24,17 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                role    TEXT NOT NULL,
+                content TEXT NOT NULL
+            )
+            """
+        )
 
 
 def add_reminder(chat_id: int, text: str, run_at: datetime) -> int:
@@ -50,3 +61,36 @@ def list_reminders(chat_id: int) -> list[sqlite3.Row]:
 def delete_reminder_by_id(reminder_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+
+
+# ---- AI 连续对话历史 ----
+
+
+def append_history(chat_id: int, user_id: int, role: str, content: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO chat_history (chat_id, user_id, role, content) VALUES (?, ?, ?, ?)",
+            (chat_id, user_id, role, content),
+        )
+
+
+def get_history_messages(chat_id: int, user_id: int, limit: int) -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT role, content FROM (
+                SELECT * FROM chat_history WHERE chat_id = ? AND user_id = ?
+                ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (chat_id, user_id, limit),
+        ).fetchall()
+    return [{"role": row["role"], "content": row["content"]} for row in rows]
+
+
+def clear_history(chat_id: int, user_id: int) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "DELETE FROM chat_history WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        )
