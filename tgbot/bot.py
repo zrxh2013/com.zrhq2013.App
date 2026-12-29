@@ -17,7 +17,7 @@ from config import (
     WEBHOOK_SECRET,
     WEBHOOK_URL,
 )
-from handlers import admin, apis, basic, extras, form, inline_mode, reminder
+from handlers import admin, ai, apis, basic, extras, form, inline_mode, reminder
 from middlewares.throttle import ThrottlingMiddleware
 from services.scheduler import scheduler
 
@@ -72,6 +72,7 @@ async def main() -> None:
     # inline_mode 处理 inline_query 类型更新，与其他路由互不影响
     dp.include_routers(
         form.router,
+        ai.router,
         reminder.router,
         admin.router,
         apis.router,
