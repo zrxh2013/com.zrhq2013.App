@@ -1,14 +1,46 @@
+import asyncio
 import html
 from datetime import datetime, timedelta, timezone
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import BaseFilter, Command
 from aiogram.types import ChatPermissions, Message
+
+from config import ADMIN_IDS
+from services.storage import all_subscribers
 
 router = Router(name="admin")
 
 NOT_REPLY = "请先回复目标成员的消息，再使用该命令。"
 NO_RIGHTS = "操作失败：请确认机器人已是群管理员且拥有相应权限。"
+
+
+class IsAdmin(BaseFilter):
+    async def __call__(self, message: Message) -> bool:
+        return bool(message.from_user and message.from_user.id in ADMIN_IDS)
+
+
+@router.message(Command("broadcast"), IsAdmin())
+async def cmd_broadcast(message: Message) -> None:
+    text = (message.text or "").partition(" ")[2].strip()
+    if not text:
+        await message.answer("用法：/broadcast 要推送的内容\n将发送给所有订阅者。")
+        return
+    status = await message.answer("开始推送…")
+    ok = failed = 0
+    for chat_id in all_subscribers():
+        try:
+            await message.bot.send_message(chat_id, f"📢 {text}")
+            ok += 1
+        except Exception:
+            failed += 1
+        await asyncio.sleep(0.05)  # 限制发送速率，避免触发 30 msg/s
+    await status.edit_text(f"推送完成：成功 {ok}，失败 {failed}")
+
+
+@router.message(Command("broadcast"))
+async def cmd_broadcast_denied(message: Message) -> None:
+    await message.answer("该命令仅管理员可用。请先在 .env 配置 ADMIN_IDS。")
 
 
 def _target(message: Message) -> int | None:

@@ -17,6 +17,11 @@ HELP_TEXT = """<b>命令列表</b>
 /help - 本帮助
 /cancel - 取消当前操作
 
+🧰 实用工具
+/id - 查看当前 chat / 用户 id
+/roll [上限] - 掷骰子（原生动画）或随机数
+/poll 问题 | 选项A | 选项B - 发起投票
+
 📝 FSM 表单
 /form - 多步填写姓名和年龄
 
@@ -26,6 +31,7 @@ HELP_TEXT = """<b>命令列表</b>
 /remind_del 1 - 删除第 1 条提醒
 /subscribe - 订阅每日 09:00 推送
 /unsubscribe - 退订推送
+/broadcast 内容 - 推送给所有订阅者（仅管理员）
 
 🛡 群管（需机器人有管理员权限，回复目标消息使用）
 /ban - 封禁成员
