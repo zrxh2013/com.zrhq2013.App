@@ -1,3 +1,10 @@
+import {
+  findObservedPaths,
+  isValidTargetAddress,
+  edgeBelongsToPath,
+  pathContainsAddress,
+} from './paths.js';
+
 const SAMPLE_TX = 'dbd2203398edee62735faaad2e645e34d70766e5a868b7ae0ba9f0b055c19e3d';
 const SAMPLE_ADDRESS = 'TLp8x6sganBk6769sigG2B5mfkcUFpX8Ma';
 const EXPLORERS = {
@@ -15,6 +22,8 @@ const state = {
   overview: null,
   trace: null,
   graphData: null,
+  pathAnalysis: null,
+  activePathIndex: 0,
   selectedAddress: null,
   tableTransfers: [],
   tableIsAddressView: true,
@@ -118,11 +127,11 @@ function dateParts(timestamp) {
 }
 
 function txUrl(hash) {
-  return `${EXPLORERS[state.network]}/#/transaction/${hash}`;
+  return `${EXPLORERS[state.network]}/#/transaction/${encodeURIComponent(hash || '')}`;
 }
 
 function addressUrl(address) {
-  return `${EXPLORERS[state.network]}/#/address/${address}`;
+  return `${EXPLORERS[state.network]}/#/address/${encodeURIComponent(address || '')}`;
 }
 
 function showToast(message) {
@@ -257,6 +266,8 @@ async function loadTransaction(hash) {
   state.address = null;
   state.trace = null;
   state.graphData = null;
+  state.pathAnalysis = null;
+  state.activePathIndex = 0;
   state.selectedAddress = null;
   setSearchBusy(true);
   showLoading('正在解析交易', '读取交易回执、Transfer 事件与代币信息，请稍候…');
@@ -283,6 +294,8 @@ async function loadAddress(address, options = {}) {
   state.overview = null;
   state.trace = null;
   state.graphData = null;
+  state.pathAnalysis = null;
+  state.activePathIndex = 0;
   state.selectedAddress = null;
   state.filters = {
     direction: options.direction === 'in' ? 'in' : 'out',
@@ -350,6 +363,9 @@ function renderTransaction(tx) {
 
   $('addressPanel').hidden = true;
   $('traceControls').hidden = true;
+  $('pathTools').hidden = false;
+  $('pathResults').hidden = true;
+  $('clearPathBtn').hidden = true;
   $('nodeInspector').hidden = true;
   $('explorerLink').href = tx.explorerUrl || txUrl(tx.hash);
   $('explorerLink').hidden = false;
@@ -418,6 +434,9 @@ function renderAddress(overview) {
   }
 
   $('traceControls').hidden = false;
+  $('pathTools').hidden = true;
+  $('pathResults').hidden = true;
+  $('clearPathBtn').hidden = true;
   $('traceDirection').value = state.filters.direction;
   $('traceDepth').value = String(state.filters.depth);
   $('traceBranch').value = String(state.filters.branch);
@@ -474,8 +493,13 @@ function setTraceBusy(busy) {
 
 async function runTrace(seq = state.requestSeq) {
   if (state.kind !== 'address' || !state.address) return;
+  const previousTarget = $('pathTarget').value.trim();
   state.filters = readTraceFilters();
   state.selectedAddress = null;
+  state.pathAnalysis = null;
+  state.activePathIndex = 0;
+  $('pathResults').hidden = true;
+  $('clearPathBtn').hidden = true;
   $('nodeInspector').hidden = true;
   setTraceBusy(true);
   renderGraphLoading('正在逐层扫描地址，公共节点繁忙时可能需要 10–30 秒…');
@@ -495,6 +519,8 @@ async function runTrace(seq = state.requestSeq) {
     state.graphData = trace;
     renderGraph(trace, trace.direction);
     renderWarnings([...(state.overview?.warnings || []), ...(trace.warnings || [])]);
+    $('pathTools').hidden = false;
+    if (isValidTargetAddress(previousTarget)) analyzePath(previousTarget);
 
     const truncation = trace.truncated ? ' · 已达扫描上限，部分分支未展开' : '';
     $('traceMeta').textContent = `已扫描 ${trace.scannedAddresses} 个地址 · ${trace.edges.length} 笔转移${truncation}`;
@@ -509,6 +535,142 @@ async function runTrace(seq = state.requestSeq) {
   } finally {
     if (seq === state.requestSeq) setTraceBusy(false);
   }
+}
+
+function currentPathStart() {
+  const graph = state.graphData;
+  return graph?.start
+    || state.address
+    || state.tx?.owner
+    || graph?.nodes?.find((node) => node.isStart)?.address
+    || null;
+}
+
+function analyzePath(rawTarget) {
+  const target = String(rawTarget || $('pathTarget').value).trim();
+  if (!state.graphData?.edges?.length) {
+    showToast('当前图谱还没有可分析的转移记录');
+    return;
+  }
+  if (!isValidTargetAddress(target)) {
+    showToast('请输入有效的 T 开头 TRON 地址');
+    $('pathTarget').focus();
+    return;
+  }
+  const start = currentPathStart();
+  if (!start) {
+    showToast('无法确定路径起点');
+    return;
+  }
+  if (target === start) {
+    showToast('目标地址与当前起点相同');
+    return;
+  }
+
+  const direction = state.graphData.direction === 'in' ? 'in' : 'out';
+  const paths = findObservedPaths(state.graphData.edges, start, target, {
+    direction,
+    limit: 5,
+  });
+  state.pathAnalysis = { target, start, direction, paths };
+  state.activePathIndex = 0;
+  $('pathTarget').value = target;
+  $('clearPathBtn').hidden = false;
+  renderPathResults();
+  renderGraph(state.graphData, state.graphData.direction);
+}
+
+function selectObservedPath(index) {
+  if (!state.pathAnalysis?.paths?.[index]) return;
+  state.activePathIndex = index;
+  renderPathResults();
+  renderGraph(state.graphData, state.graphData.direction);
+}
+
+function clearPathAnalysis() {
+  state.pathAnalysis = null;
+  state.activePathIndex = 0;
+  $('pathTarget').value = '';
+  $('pathResults').hidden = true;
+  $('pathResults').innerHTML = '';
+  $('clearPathBtn').hidden = true;
+  if (state.graphData) renderGraph(state.graphData, state.graphData.direction);
+}
+
+function renderPathResults() {
+  const container = $('pathResults');
+  const analysis = state.pathAnalysis;
+  if (!analysis) {
+    container.hidden = true;
+    container.innerHTML = '';
+    return;
+  }
+
+  container.hidden = false;
+  const { paths, target, direction } = analysis;
+  if (!paths.length) {
+    const truncated = state.trace?.truncated;
+    container.className = 'path-results is-empty';
+    container.innerHTML = `
+      <strong>当前已扫描记录中未找到路径</strong>
+      <p>目标地址：<code>${escapeHtml(target)}</code></p>
+      <span>这仅表示现有图谱中没有连通路径，<b>不等于链上不存在路径</b>。${truncated ? '本次扫描已触及地址上限，' : ''}可提高层数和分支数、放宽资产筛选后重新追踪，或先查询目标地址确认其近期流水。</span>
+    `;
+    return;
+  }
+
+  const activePath = paths[state.activePathIndex] || paths[0];
+  container.className = 'path-results has-paths';
+  const directionLabel = direction === 'in'
+    ? '以下按资金实际流向展示“目标来源地址 → 当前追踪起点”的路径。'
+    : '以下按资金实际流向展示“当前起点 → 目标地址”的路径。';
+  const tabs = paths.length > 1 ? `
+    <div class="path-tabs" role="tablist" aria-label="候选路径">
+      ${paths.map((path, index) => `
+        <button type="button" role="tab" aria-selected="${index === state.activePathIndex}"
+          class="path-tab ${index === state.activePathIndex ? 'is-active' : ''}"
+          data-path-index="${index}">
+          路径 ${index + 1} · ${path.hopCount} 跳
+        </button>
+      `).join('')}
+    </div>
+  ` : '';
+
+  container.innerHTML = `
+    <div class="path-result-header">
+      <div>
+        <span class="section-kicker">OBSERVED ROUTE</span>
+        <h3>找到 ${paths.length} 条已观测候选路径</h3>
+        <p>${escapeHtml(directionLabel)} 最多列出 5 条较短路径；其余连线和节点会弱化显示。</p>
+      </div>
+      <span class="path-target-badge">目标 ${escapeHtml(shortAddress(target))}</span>
+    </div>
+    ${tabs}
+    <ol class="path-hops">
+      ${activePath.hops.map((hop) => {
+        const date = dateParts(hop.timestamp);
+        const amount = formatAmount(hop.value, hop.decimals);
+        const asset = escapeHtml(hop.symbol || (hop.asset === 'trx' ? 'TRX' : '代币'));
+        return `
+          <li class="path-hop">
+            <span class="path-hop-index">${String(hop.pathIndex + 1).padStart(2, '0')}</span>
+            <div class="path-hop-body">
+              <div class="path-hop-route">
+                <a href="${addressUrl(hop.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortAddress(hop.source))}</a>
+                <span class="path-arrow">→</span>
+                <a href="${addressUrl(hop.target)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortAddress(hop.target))}</a>
+              </div>
+              <div class="path-hop-meta">
+                <strong>${amount} ${asset}</strong>
+                <span>${date ? date.full : '时间未知'}</span>
+                <a href="${txUrl(hop.txHash)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(hop.txHash)}">核验交易 ${escapeHtml(shortHash(hop.txHash))} ↗</a>
+              </div>
+            </div>
+          </li>
+        `;
+      }).join('')}
+    </ol>
+  `;
 }
 
 function renderWarnings(warnings) {
@@ -614,6 +776,8 @@ function renderGraph(graph, mode = 'out') {
   const container = $('graphContainer');
   const nodes = graph.nodes || [];
   const edges = graph.edges || [];
+  const activePath = state.pathAnalysis?.paths?.[state.activePathIndex] || null;
+  const pathTarget = state.pathAnalysis?.target || null;
   state.selectedAddress = null;
   $('nodeInspector').hidden = true;
 
@@ -699,14 +863,17 @@ function renderGraph(graph, mode = 'out') {
     const midY = (sy + 3 * (sy + bend) + 3 * (ty - bend) + ty) / 8;
     const label = `${formatCompact(edge.value, edge.decimals)} ${edge.symbol || ''}${edge.count > 1 ? ` · ${edge.count}笔` : ''}`;
     const labelWidth = Math.min(190, label.length * 5.7 + 12);
-    const edgeClass = `flow-edge ${edge.kind === 'trc20' ? 'trc20' : 'trx'} ${forward ? '' : 'backward'}`;
+    const onPath = Boolean(activePath && edgeBelongsToPath(edge, activePath));
+    const edgeClass = `flow-edge ${edge.kind === 'trc20' ? 'trc20' : 'trx'} ${forward ? '' : 'backward'} ${onPath ? 'is-path' : ''}`;
+    const groupClass = activePath ? `flow-edge-group ${onPath ? 'is-path' : 'is-dimmed'}` : 'flow-edge-group';
+    const marker = onPath ? 'url(#arrowhead-path)' : 'url(#arrowhead)';
     const fullValue = formatAmount(edge.value, edge.decimals);
     const title = `${edge.symbol}: ${fullValue}${edge.count > 1 ? `；共 ${edge.count} 笔` : ''}\n${edge.source} → ${edge.target}\n${edge.txHashes?.[0] || edge.txHash || ''}`;
 
     return `
-      <g>
+      <g class="${groupClass}">
         <title>${escapeHtml(title)}</title>
-        <path class="${edgeClass}" d="${d}" marker-end="url(#arrowhead)"/>
+        <path class="${edgeClass}" d="${d}" marker-end="${marker}"/>
         <rect class="edge-label-bg" x="${midX - labelWidth / 2}" y="${midY - 9}" width="${labelWidth}" height="16" rx="5"/>
         <text class="edge-label" x="${midX}" y="${midY - 1}" text-anchor="middle" dominant-baseline="middle">${escapeHtml(label)}</text>
       </g>
@@ -719,14 +886,20 @@ function renderGraph(graph, mode = 'out') {
     const incoming = edges.filter((edge) => edge.target === node.address).length;
     const outgoing = edges.filter((edge) => edge.source === node.address).length;
     let levelLabel = `第 ${node.level} 层`;
-    if (node.isStart || node.address === graph.start) levelLabel = '追踪起点';
+    if (node.address === pathTarget) levelLabel = '路径目标';
+    else if (node.isStart || node.address === graph.start) levelLabel = '追踪起点';
     else if (mode === 'in') levelLabel = `上游第 ${node.level} 层`;
     else if (mode === 'tx') levelLabel = node.level === 0 ? '转出地址' : '接收地址';
+
+    const onPath = pathContainsAddress(activePath, node.address);
+    const nodeStateClass = activePath
+      ? `${onPath ? 'is-path-node' : 'is-dimmed'} ${node.address === pathTarget ? 'is-target-node' : ''}`
+      : '';
 
     return `
       <button
         type="button"
-        class="graph-node ${node.isStart || node.address === graph.start ? 'is-start' : ''}"
+        class="graph-node ${node.isStart || node.address === graph.start ? 'is-start' : ''} ${nodeStateClass}"
         data-node="${escapeHtml(node.address)}"
         style="left:${position.x}px;top:${position.y}px"
         title="${escapeHtml(node.address)}"
@@ -745,6 +918,9 @@ function renderGraph(graph, mode = 'out') {
           <defs>
             <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
               <path d="M0,0 L8,4 L0,8 Z" fill="rgba(126, 190, 169, 0.62)"/>
+            </marker>
+            <marker id="arrowhead-path" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L9,4.5 L0,9 Z" fill="#66e3b4"/>
             </marker>
           </defs>
           ${paths}
@@ -784,6 +960,7 @@ function renderNodeInspector(address) {
       <button type="button" data-node-action="query">查询流水</button>
       <button type="button" data-node-action="out">追踪去向</button>
       <button type="button" data-node-action="in">追溯来源</button>
+      <button type="button" data-node-action="target">设为路径目标</button>
       <a href="${addressUrl(address)}" target="_blank" rel="noopener noreferrer">Tronscan ↗</a>
       <button type="button" data-node-action="close" aria-label="关闭节点详情">×</button>
     </div>
@@ -876,6 +1053,203 @@ function currentTransfers() {
   return [];
 }
 
+function downloadText(content, mimeType, fileLabel) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const extensionIndex = fileLabel.lastIndexOf('.');
+  const fileBase = extensionIndex >= 0 ? fileLabel.slice(0, extensionIndex) : fileLabel;
+  const extension = extensionIndex >= 0 ? fileLabel.slice(extensionIndex) : '';
+  anchor.href = url;
+  anchor.download = `flowscope-${fileBase}-${stamp}${extension}`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function graphSnapshot() {
+  const graph = state.graphData;
+  if (!graph) return null;
+  return {
+    format: 'flowscope-graph-snapshot',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    network: state.network,
+    source: {
+      kind: state.kind,
+      address: state.address,
+      txHash: state.tx?.hash || null,
+      explorer: EXPLORERS[state.network],
+    },
+    scan: state.trace ? {
+      direction: state.trace.direction,
+      depth: state.trace.depth,
+      branchLimit: state.filters.branch,
+      assetFilter: state.filters.asset,
+      scannedAddresses: state.trace.scannedAddresses,
+      truncated: state.trace.truncated,
+      note: state.trace.note,
+    } : {
+      direction: 'tx',
+      depth: 1,
+      note: '仅包含该笔交易内直接识别出的资产转移。',
+    },
+    nodes: graph.nodes || [],
+    edges: graph.edges || [],
+    pathAnalysis: state.pathAnalysis,
+    verification: {
+      addressUrlTemplate: `${EXPLORERS[state.network]}/#/address/{address}`,
+      transactionUrlTemplate: `${EXPLORERS[state.network]}/#/transaction/{txHash}`,
+      disclaimer: '路径仅基于本次已扫描记录；未找到路径不等于链上不存在路径。报告不识别地址背后的现实身份。',
+    },
+  };
+}
+
+function exportGraphJson() {
+  const snapshot = graphSnapshot();
+  if (!snapshot || !snapshot.edges.length) {
+    showToast('当前没有可导出的图谱');
+    return;
+  }
+  downloadText(JSON.stringify(snapshot, null, 2), 'application/json;charset=utf-8', 'graph.json');
+  showToast(`已导出 ${snapshot.edges.length} 笔转移及路径数据`);
+}
+
+function reportTransferRows(transfers) {
+  if (!transfers.length) {
+    return '<tr><td colspan="6">当前图谱没有转移记录。</td></tr>';
+  }
+  return transfers.map((transfer, index) => {
+    const from = transfer.source || transfer.from;
+    const to = transfer.target || transfer.to;
+    const date = dateParts(transfer.timestamp);
+    const asset = transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TRC20');
+    const hash = transfer.txHash || '';
+    return `
+      <tr>
+        <td>${index + 1}</td>
+        <td>${escapeHtml(date?.full || '未知')}</td>
+        <td><strong>${escapeHtml(formatAmount(transfer.value, transfer.decimals))}</strong> ${escapeHtml(asset)}</td>
+        <td><a href="${addressUrl(from)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(from)}">${escapeHtml(shortAddress(from))}</a><br>→ <a href="${addressUrl(to)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(to)}">${escapeHtml(shortAddress(to))}</a></td>
+        <td><a href="${txUrl(hash)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(hash)}">${escapeHtml(shortHash(hash))} ↗</a></td>
+        <td>${escapeHtml(transfer.contract || 'TRX')}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function buildReportHtml(snapshot) {
+  const { source, scan, nodes, edges, pathAnalysis } = snapshot;
+  const generated = new Date().toLocaleString('zh-CN', { hour12: false });
+  const sourceLabel = source.kind === 'tx'
+    ? `交易 ${source.txHash || ''}`
+    : `地址 ${source.address || ''}`;
+  const warnings = [
+    ...(state.overview?.warnings || []),
+    ...(state.trace?.warnings || []),
+  ].filter(Boolean);
+  const paths = pathAnalysis?.paths || [];
+
+  const pathSection = pathAnalysis ? `
+    <section>
+      <h2>目标路径分析</h2>
+      <p><b>目标地址：</b><a href="${addressUrl(pathAnalysis.target)}" target="_blank" rel="noopener noreferrer">${escapeHtml(pathAnalysis.target)}</a></p>
+      ${paths.length ? paths.map((path, pathIndex) => `
+        <h3>候选路径 ${pathIndex + 1} · ${path.hopCount} 跳</h3>
+        <table>
+          <thead><tr><th>#</th><th>时间</th><th>资产数量</th><th>实际流向</th><th>交易核验</th><th>合约 / 资产</th></tr></thead>
+          <tbody>${reportTransferRows(path.hops)}</tbody>
+        </table>
+      `).join('') : '<div class="notice">当前已扫描记录中未找到连通路径。这不等于链上不存在路径；扫描深度、分支数量、资产筛选和记录分页均可能造成遗漏。</div>'}
+    </section>
+  ` : '<section><h2>目标路径分析</h2><p>本次报告未设置目标地址。可在页面中输入目标地址后重新导出，以获得逐跳路径。</p></section>';
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlowScope 追踪报告 · ${escapeHtml(shortAddress(source.address || source.txHash))}</title>
+  <style>
+    :root { color-scheme: light; --ink:#14251f; --muted:#61716a; --line:#dce5df; --green:#126345; --soft:#f2f7f4; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#eef3f0; color:var(--ink); font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+    main { max-width:1180px; margin:32px auto; padding:42px; background:#fff; border:1px solid var(--line); border-radius:18px; }
+    h1 { margin:0 0 6px; font-size:30px; letter-spacing:-.03em; }
+    h2 { margin:34px 0 12px; padding-top:22px; border-top:1px solid var(--line); font-size:20px; }
+    h3 { margin:22px 0 8px; font-size:15px; }
+    p { margin:7px 0; }
+    a { color:var(--green); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    code { word-break:break-all; }
+    .eyebrow { color:var(--green); font-size:11px; font-weight:800; letter-spacing:.16em; }
+    .sub { color:var(--muted); }
+    .meta { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; margin:24px 0; }
+    .meta div { padding:14px 16px; background:var(--soft); border-radius:10px; }
+    .meta span { display:block; color:var(--muted); font-size:12px; }
+    .meta strong { display:block; margin-top:3px; word-break:break-all; }
+    .notice { padding:14px 16px; background:#fff8e8; border-left:3px solid #c68b24; border-radius:6px; color:#664b1d; }
+    .disclaimer { margin-top:28px; padding:18px; background:var(--soft); border-radius:10px; color:var(--muted); font-size:13px; }
+    table { width:100%; border-collapse:collapse; margin:12px 0 22px; font-size:12px; }
+    th,td { padding:11px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    th { background:var(--soft); color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+    td { word-break:break-word; }
+    tr:last-child td { border-bottom:0; }
+    @media (max-width:760px) { main { margin:0; padding:22px 16px; border-radius:0; } table { display:block; overflow-x:auto; white-space:nowrap; } }
+    @media print { body { background:#fff; } main { margin:0; padding:0; border:0; } a { color:inherit; } h2 { break-before:auto; } table { break-inside:auto; } tr { break-inside:avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">FLOWSCOPE · VERIFIABLE CHAIN RECORD</div>
+  <h1>TRON 资产流向追踪报告</h1>
+  <p class="sub">生成时间：${escapeHtml(generated)} · 网络：${escapeHtml(state.network === 'nile' ? 'Nile 测试网' : 'TRON 主网')}</p>
+
+  <div class="meta">
+    <div><span>查询对象</span><strong>${escapeHtml(sourceLabel)}</strong></div>
+    <div><span>扫描范围</span><strong>${escapeHtml(scan.direction === 'in' ? '来源回溯' : scan.direction === 'out' ? '去向追踪' : '单笔交易')} · ${scan.depth || 1} 层</strong></div>
+    <div><span>图谱规模</span><strong>${nodes.length} 个地址 · ${edges.length} 笔转移</strong></div>
+    <div><span>扫描覆盖</span><strong>${scan.scannedAddresses ?? '单笔交易'}${scan.truncated ? ' · 已达上限，部分分支未展开' : ''}</strong></div>
+  </div>
+
+  <p><b>覆盖说明：</b>${escapeHtml(scan.note || '仅使用本次接口返回的链上记录。')}</p>
+  ${warnings.length ? `<div class="notice"><b>数据警告：</b><br>${warnings.map((warning) => escapeHtml(warning)).join('<br>')}</div>` : ''}
+
+  ${pathSection}
+
+  <section>
+    <h2>图谱全部转移记录</h2>
+    <p class="sub">以下交易哈希和地址均可点击前往 Tronscan 核验。金额保留链上原始精度对应的格式化结果；不同资产不应直接相加。</p>
+    <table>
+      <thead><tr><th>#</th><th>时间</th><th>资产数量</th><th>发送方 → 接收方</th><th>交易核验</th><th>合约 / 资产</th></tr></thead>
+      <tbody>${reportTransferRows(edges)}</tbody>
+    </table>
+  </section>
+
+  <div class="disclaimer">
+    <b>分析边界与免责声明</b><br>
+    本报告仅整理本次扫描所获得的 TRX / TRC20 转账记录，不包含完整历史、所有合约内部调用、跨链桥及交易所内部账本。
+    “未找到路径”不等于链上不存在路径；“路径可达”也不代表该路径上的所有地址由同一主体控制，或目标地址是最终受益人。
+    本报告不识别地址背后的现实身份，不构成法律、审计或投资结论。请以链上原始交易和区块浏览器数据为准。
+  </div>
+</main>
+</body>
+</html>`;
+}
+
+function exportReportHtml() {
+  const snapshot = graphSnapshot();
+  if (!snapshot || !snapshot.edges.length) {
+    showToast('当前没有可写入报告的链上记录');
+    return;
+  }
+  const html = buildReportHtml(snapshot);
+  downloadText(html, 'text/html;charset=utf-8', 'report.html');
+  showToast('追踪报告已导出，可在浏览器打开或打印为 PDF');
+}
+
 function exportCsv() {
   const transfers = currentTransfers();
   if (!transfers.length) {
@@ -931,6 +1305,8 @@ function resetHome(event) {
   state.address = null;
   state.trace = null;
   state.graphData = null;
+  state.pathAnalysis = null;
+  state.activePathIndex = 0;
   state.lastQuery = '';
   state.selectedAddress = null;
   $('searchInput').value = '';
@@ -978,6 +1354,20 @@ function bindEvents() {
   $('homeLink').addEventListener('click', resetHome);
   $('applyTraceBtn').addEventListener('click', () => runTrace());
   $('exportCsvBtn').addEventListener('click', exportCsv);
+  $('exportJsonBtn').addEventListener('click', exportGraphJson);
+  $('exportReportBtn').addEventListener('click', exportReportHtml);
+  $('findPathBtn').addEventListener('click', () => analyzePath());
+  $('clearPathBtn').addEventListener('click', clearPathAnalysis);
+  $('pathTarget').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      analyzePath();
+    }
+  });
+  $('pathResults').addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-path-index]');
+    if (tab) selectObservedPath(Number(tab.dataset.pathIndex));
+  });
   $('showMoreRowsBtn').addEventListener('click', () => {
     state.tableLimit += 20;
     renderTablePage();
@@ -1016,6 +1406,7 @@ function bindEvents() {
         await loadAddress(address, { direction: 'in' });
       }
     }
+    if (action === 'target') analyzePath(address);
     if (action === 'close') {
       state.selectedAddress = null;
       document.querySelectorAll('.graph-node').forEach((node) => node.classList.remove('is-selected'));

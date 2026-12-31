@@ -7,7 +7,7 @@
   <meta name="description" content="只读 TRON 交易与地址资金流向追踪工具，支持 TRX 和 TRC20 资产、逐层去向与来源分析。">
   <title>FlowScope · TRON 交易流向追踪</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1a16'/%3E%3Cpath d='M16 20h20a8 8 0 0 1 8 8v16M16 32h12a8 8 0 0 1 8 8v4' fill='none' stroke='%2345f0b5' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%2345f0b5'/%3E%3Ccircle cx='44' cy='44' r='4' fill='%2345f0b5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/styles.css?v=2">
+  <link rel="stylesheet" href="/styles.css?v=3">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -156,10 +156,9 @@
             <p id="graphSubtitle">节点为地址，连线表示资产转移。</p>
           </div>
           <div class="panel-actions">
-            <button class="secondary-button compact" id="exportCsvBtn" type="button">
-              <svg viewBox="0 0 20 20" fill="none"><path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 14.5v1A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              导出明细 CSV
-            </button>
+            <button class="secondary-button compact" id="exportCsvBtn" type="button">导出明细 CSV</button>
+            <button class="secondary-button compact" id="exportJsonBtn" type="button">导出图谱 JSON</button>
+            <button class="secondary-button compact" id="exportReportBtn" type="button">导出追踪报告</button>
             <a class="secondary-button compact" id="explorerLink" href="#" target="_blank" rel="noopener noreferrer">浏览器查看 ↗</a>
           </div>
         </header>
@@ -199,6 +198,17 @@
           <button class="primary-button trace-submit" id="applyTraceBtn" type="button">重新追踪</button>
           <span class="trace-meta" id="traceMeta"></span>
         </div>
+
+        <div class="path-tools" id="pathTools" hidden>
+          <div class="path-target-field">
+            <label for="pathTarget">目标地址 · 在当前已扫描图谱中查找路径</label>
+            <input id="pathTarget" type="text" placeholder="输入 T 开头的目标地址" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <button class="secondary-button compact" id="findPathBtn" type="button">查找路径</button>
+          <button class="text-button" id="clearPathBtn" type="button" hidden>清除高亮</button>
+          <span class="path-tools-note">不额外请求链上数据；未找到不代表链上不存在路径</span>
+        </div>
+        <div class="path-results" id="pathResults" hidden aria-live="polite"></div>
 
         <div class="warning-list" id="graphWarnings" hidden></div>
         <div class="graph-container" id="graphContainer">
@@ -249,6 +259,6 @@
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/app.js?v=2"></script>
+  <script type="module" src="/app.js?v=3"></script>
 </body>
 </html>
