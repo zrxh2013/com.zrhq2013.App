@@ -1,0 +1,1058 @@
+const SAMPLE_TX = 'dbd2203398edee62735faaad2e645e34d70766e5a868b7ae0ba9f0b055c19e3d';
+const SAMPLE_ADDRESS = 'TLp8x6sganBk6769sigG2B5mfkcUFpX8Ma';
+const EXPLORERS = {
+  mainnet: 'https://tronscan.org',
+  nile: 'https://nile.tronscan.org',
+};
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  network: 'mainnet',
+  kind: null,
+  address: null,
+  tx: null,
+  overview: null,
+  trace: null,
+  graphData: null,
+  selectedAddress: null,
+  tableTransfers: [],
+  tableIsAddressView: true,
+  tableLimit: 20,
+  requestSeq: 0,
+  lastQuery: '',
+  filters: {
+    direction: 'out',
+    depth: 1,
+    branch: 5,
+    asset: 'all',
+  },
+};
+
+let toastTimer = null;
+
+function escapeHtml(value) {
+  const map = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;',
+  };
+  return String(value ?? '').replace(/[&<>"']/g, (char) => map[char]);
+}
+
+function shortAddress(address) {
+  if (!address) return '—';
+  if (address.length <= 18) return address;
+  return `${address.slice(0, 7)}…${address.slice(-7)}`;
+}
+
+function shortHash(hash) {
+  if (!hash) return '—';
+  return `${hash.slice(0, 8)}…${hash.slice(-6)}`;
+}
+
+function splitAmount(rawValue, decimals) {
+  const raw = String(rawValue ?? '0');
+  if (decimals === null || decimals === undefined) {
+    return { whole: raw, fraction: '', exact: raw, grouped: raw };
+  }
+  try {
+    let negative = false;
+    let value = BigInt(raw);
+    if (value < 0n) {
+      negative = true;
+      value = -value;
+    }
+    const base = 10n ** BigInt(decimals);
+    let whole = (value / base).toString();
+    let fraction = (value % base).toString().padStart(decimals, '0').replace(/0+$/, '');
+    if (decimals === 0) fraction = '';
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const prefix = negative ? '-' : '';
+    return {
+      whole,
+      fraction,
+      grouped,
+      exact: `${prefix}${grouped}${fraction ? `.${fraction}` : ''}`,
+    };
+  } catch {
+    return { whole: raw, fraction: '', exact: raw, grouped: raw };
+  }
+}
+
+function formatAmount(rawValue, decimals) {
+  return splitAmount(rawValue, decimals).exact;
+}
+
+function formatCompact(rawValue, decimals) {
+  const parts = splitAmount(rawValue, decimals);
+  if (decimals === null || decimals === undefined) {
+    return parts.whole.length > 12 ? `${parts.whole.slice(0, 8)}…` : parts.whole;
+  }
+  const numeric = Number(`${parts.whole}.${parts.fraction || '0'}`);
+  if (!Number.isFinite(numeric)) return `${parts.whole.slice(0, 10)}…`;
+  if (numeric >= 1_000_000_000) return `${(numeric / 1_000_000_000).toFixed(2)}B`;
+  if (numeric >= 1_000_000) return `${(numeric / 1_000_000).toFixed(2)}M`;
+  if (numeric >= 10_000) return `${(numeric / 1_000).toFixed(1)}K`;
+  if (numeric >= 100) return numeric.toFixed(1);
+  if (numeric >= 1) return numeric.toFixed(2).replace(/\.?0+$/, '');
+  if (numeric > 0) return numeric.toPrecision(3).replace(/0+$/, '').replace(/\.$/, '');
+  return '0';
+}
+
+function pad(value) {
+  return String(value).padStart(2, '0');
+}
+
+function dateParts(timestamp) {
+  if (!timestamp) return null;
+  const date = new Date(Number(timestamp));
+  if (Number.isNaN(date.getTime())) return null;
+  return {
+    full: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
+    table: `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`,
+    summary: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`,
+  };
+}
+
+function txUrl(hash) {
+  return `${EXPLORERS[state.network]}/#/transaction/${hash}`;
+}
+
+function addressUrl(address) {
+  return `${EXPLORERS[state.network]}/#/address/${address}`;
+}
+
+function showToast(message) {
+  const toast = $('toast');
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 2200);
+}
+
+async function copyText(text, successMessage = '已复制') {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    showToast(successMessage);
+  } catch {
+    showToast('复制失败，请手动选择文本');
+  }
+}
+
+async function apiFetch(path, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180_000);
+  try {
+    const response = await fetch(path, {
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+      signal: controller.signal,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data?.error?.message || `请求失败（HTTP ${response.status}）`);
+    }
+    return data;
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('请求超时。公共节点可能繁忙，请稍后重试，或在服务端配置 TRONGRID_API_KEY。');
+    }
+    if (error instanceof TypeError) {
+      throw new Error('无法连接应用后端，请确认服务已启动。');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function setView(view) {
+  $('emptyState').hidden = view !== 'empty';
+  $('loadingState').hidden = view !== 'loading';
+  $('errorState').hidden = view !== 'error';
+  $('results').hidden = view !== 'results';
+  document.body.classList.toggle('has-results', view === 'results');
+}
+
+function setSearchBusy(busy) {
+  $('searchBtn').disabled = busy;
+  $('searchBtn').querySelector('span').textContent = busy ? '读取中' : '开始追踪';
+}
+
+function showLoading(title, text) {
+  $('loadingTitle').textContent = title;
+  $('loadingText').textContent = text;
+  setView('loading');
+}
+
+function showError(message) {
+  $('errorMessage').textContent = message;
+  setView('error');
+}
+
+function updateNetworkButtons() {
+  document.querySelectorAll('[data-network]').forEach((button) => {
+    const active = button.dataset.network === state.network;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function updateQueryUrl(query) {
+  const url = new URL(window.location.href);
+  if (query) url.searchParams.set('q', query);
+  else url.searchParams.delete('q');
+  url.searchParams.set('network', state.network);
+  window.history.replaceState(null, '', url);
+}
+
+function detectQuery(query) {
+  const value = query.trim();
+  if (/^(0x)?[0-9a-fA-F]{64}$/.test(value)) return 'tx';
+  return 'address';
+}
+
+async function runQuery(query) {
+  const value = String(query || '').trim();
+  if (!value) {
+    showToast('请输入交易哈希或 TRON 地址');
+    $('searchInput').focus();
+    return;
+  }
+  state.lastQuery = value;
+  $('searchInput').value = value;
+  updateQueryUrl(value);
+  if (detectQuery(value) === 'tx') {
+    await loadTransaction(value.replace(/^0x/i, ''));
+  } else {
+    await loadAddress(value);
+  }
+}
+
+async function loadTransaction(hash) {
+  const seq = ++state.requestSeq;
+  state.kind = 'tx';
+  state.tx = null;
+  state.overview = null;
+  state.address = null;
+  state.trace = null;
+  state.graphData = null;
+  state.selectedAddress = null;
+  setSearchBusy(true);
+  showLoading('正在解析交易', '读取交易回执、Transfer 事件与代币信息，请稍候…');
+
+  try {
+    const tx = await apiFetch(`/api/tx/${encodeURIComponent(hash)}?network=${state.network}`);
+    if (seq !== state.requestSeq) return;
+    state.tx = tx;
+    renderTransaction(tx);
+    setView('results');
+  } catch (error) {
+    if (seq !== state.requestSeq) return;
+    showError(error.message);
+  } finally {
+    if (seq === state.requestSeq) setSearchBusy(false);
+  }
+}
+
+async function loadAddress(address, options = {}) {
+  const seq = ++state.requestSeq;
+  state.kind = 'address';
+  state.address = address;
+  state.tx = null;
+  state.overview = null;
+  state.trace = null;
+  state.graphData = null;
+  state.selectedAddress = null;
+  state.filters = {
+    direction: options.direction === 'in' ? 'in' : 'out',
+    depth: options.depth || 1,
+    branch: options.branch || 5,
+    asset: options.asset || 'all',
+  };
+  setSearchBusy(true);
+  showLoading('正在扫描地址', '读取 TRX 余额、TRC20 持仓和最近转账记录，请稍候…');
+
+  try {
+    const overview = await apiFetch(
+      `/api/address/${encodeURIComponent(address)}?network=${state.network}`,
+    );
+    if (seq !== state.requestSeq) return;
+    state.overview = overview;
+    renderAddress(overview);
+    setView('results');
+    setSearchBusy(false);
+    await runTrace(seq);
+  } catch (error) {
+    if (seq !== state.requestSeq) return;
+    setSearchBusy(false);
+    showError(error.message);
+  }
+}
+
+function renderSummary(cards) {
+  $('summaryGrid').innerHTML = cards.map((card) => `
+    <article class="stat-card">
+      <span class="stat-label">${escapeHtml(card.label)}</span>
+      <strong class="stat-value ${escapeHtml(card.className || '')}" title="${escapeHtml(card.value)}">${escapeHtml(card.value)}</strong>
+      <span class="stat-sub" title="${escapeHtml(card.sub || '')}">${escapeHtml(card.sub || '')}</span>
+    </article>
+  `).join('');
+}
+
+function renderTransaction(tx) {
+  const date = dateParts(tx.timestamp);
+  renderSummary([
+    {
+      label: '交易状态',
+      value: tx.success ? '执行成功' : tx.status || '未知',
+      sub: date ? date.full : '已上链',
+      className: tx.success ? 'is-success' : '',
+    },
+    {
+      label: '区块高度',
+      value: tx.blockNumber ? `#${tx.blockNumber.toLocaleString('en-US')}` : '—',
+      sub: tx.contractType || '合约交易',
+      className: 'is-small',
+    },
+    {
+      label: '交易手续费',
+      value: `${formatAmount(tx.feeSun, 6)} TRX`,
+      sub: `能量 ${tx.energyUsed || 0} · 带宽 ${tx.netUsed || 0}`,
+      className: 'is-small',
+    },
+    {
+      label: '资产转移',
+      value: `${tx.transfers.length} 笔`,
+      sub: tx.owner ? `发起方 ${shortAddress(tx.owner)}` : '未识别发起方',
+    },
+  ]);
+
+  $('addressPanel').hidden = true;
+  $('traceControls').hidden = true;
+  $('nodeInspector').hidden = true;
+  $('explorerLink').href = tx.explorerUrl || txUrl(tx.hash);
+  $('explorerLink').hidden = false;
+  $('graphSubtitle').textContent = `交易内直接资产转移 · ${tx.transfers.length} 笔记录`;
+  $('graphNote').textContent = '此图仅展示该交易内的直接 TRX / TRC20 转移。点击地址节点可继续查询流水或追踪后续去向。';
+  $('traceMeta').textContent = '';
+  $('tableTitle').textContent = '交易资产转移';
+  $('recordCount').textContent = `${tx.transfers.length} 条`;
+  renderTable(tx.transfers, false);
+  renderWarnings(tx.warnings);
+
+  const graph = transactionGraph(tx);
+  state.graphData = graph;
+  renderGraph(graph, 'tx');
+}
+
+function renderAddress(overview) {
+  const date = dateParts(overview.lastActiveAt);
+  const created = dateParts(overview.createdAt);
+  const outgoing = overview.transfers.filter((item) => item.direction === 'out').length;
+  const tokenCount = overview.tokens.length + (overview.tokensTruncated ? '+' : '');
+
+  renderSummary([
+    {
+      label: 'TRX 余额',
+      value: formatAmount(overview.balanceSun, 6),
+      sub: 'TRON 原生资产 · 单位 TRX',
+      className: 'is-small',
+    },
+    {
+      label: 'TRC20 持仓',
+      value: `${tokenCount} 种`,
+      sub: overview.tokensTruncated ? '仅展示前 12 种非零代币' : '当前非零代币余额',
+    },
+    {
+      label: '近期流出记录',
+      value: `${outgoing} 笔`,
+      sub: `共读取 ${overview.transfers.length} 条最近转账`,
+    },
+    {
+      label: '最近链上活跃',
+      value: date ? date.summary : '暂无记录',
+      sub: created ? `创建于 ${created.summary}` : '未获取到创建时间',
+      className: 'is-small',
+    },
+  ]);
+
+  $('addressPanel').hidden = false;
+  $('addressFull').textContent = overview.address;
+  $('addressMeta').textContent = `${overview.transfers.length} 条最近记录 · 数据扫描于 ${dateParts(overview.scannedAt)?.full || '—'}`;
+  $('addressAvatar').textContent = overview.address.slice(1, 2);
+  let hue = 0;
+  for (const char of overview.address) hue = (hue + char.charCodeAt(0) * 7) % 360;
+  $('addressAvatar').style.setProperty('--hue', String(hue));
+  $('addressExplorer').href = addressUrl(overview.address);
+
+  if (overview.tokens.length) {
+    $('tokenList').innerHTML = overview.tokens.map((token) => `
+      <span class="token-chip" title="${escapeHtml(token.contract)}">
+        <strong>${escapeHtml(token.symbol || 'TOKEN')}</strong>
+        <span>${escapeHtml(formatAmount(token.value, token.decimals))}</span>
+      </span>
+    `).join('');
+  } else {
+    $('tokenList').innerHTML = '<span class="token-empty">未发现非零 TRC20 持仓</span>';
+  }
+
+  $('traceControls').hidden = false;
+  $('traceDirection').value = state.filters.direction;
+  $('traceDepth').value = String(state.filters.depth);
+  $('traceBranch').value = String(state.filters.branch);
+  populateAssetOptions(overview.transfers);
+  $('traceAsset').value = state.filters.asset;
+
+  $('explorerLink').href = addressUrl(overview.address);
+  $('explorerLink').hidden = false;
+  $('graphSubtitle').textContent = `从 ${shortAddress(overview.address)} 出发，逐层读取近期转账`;
+  $('graphNote').textContent = '追踪基于每个地址最近的已确认交易，不包含完整历史、合约内部转账与交易所内部账本。';
+  $('traceMeta').textContent = '准备扫描…';
+  $('tableTitle').textContent = '地址最近流水';
+  $('recordCount').textContent = `${overview.transfers.length} 条`;
+  renderTable(overview.transfers, true);
+  renderWarnings(overview.warnings);
+  renderGraphLoading('正在逐层扫描地址，公共节点繁忙时可能需要 10–30 秒…');
+}
+
+function populateAssetOptions(transfers) {
+  const select = $('traceAsset');
+  const assets = new Map();
+  for (const transfer of transfers) {
+    if (transfer.kind !== 'trc20' || !transfer.contract) continue;
+    if (!assets.has(transfer.contract)) {
+      assets.set(transfer.contract, transfer.symbol || shortAddress(transfer.contract));
+    }
+  }
+  select.innerHTML = [
+    '<option value="all">全部资产</option>',
+    '<option value="TRX">仅 TRX</option>',
+    ...[...assets.entries()].map(([contract, symbol]) => (
+      `<option value="${escapeHtml(contract)}">${escapeHtml(symbol)} · ${escapeHtml(shortAddress(contract))}</option>`
+    )),
+  ].join('');
+}
+
+function readTraceFilters() {
+  return {
+    direction: $('traceDirection').value === 'in' ? 'in' : 'out',
+    depth: Number($('traceDepth').value) || 1,
+    branch: Number($('traceBranch').value) || 5,
+    asset: $('traceAsset').value || 'all',
+  };
+}
+
+function setTraceBusy(busy) {
+  $('applyTraceBtn').disabled = busy;
+  $('applyTraceBtn').textContent = busy ? '扫描中…' : '重新追踪';
+  $('traceDirection').disabled = busy;
+  $('traceDepth').disabled = busy;
+  $('traceBranch').disabled = busy;
+  $('traceAsset').disabled = busy;
+}
+
+async function runTrace(seq = state.requestSeq) {
+  if (state.kind !== 'address' || !state.address) return;
+  state.filters = readTraceFilters();
+  state.selectedAddress = null;
+  $('nodeInspector').hidden = true;
+  setTraceBusy(true);
+  renderGraphLoading('正在逐层扫描地址，公共节点繁忙时可能需要 10–30 秒…');
+  $('traceMeta').textContent = '正在读取交易…';
+
+  try {
+    const trace = await apiFetch('/api/trace', {
+      method: 'POST',
+      body: JSON.stringify({
+        network: state.network,
+        address: state.address,
+        ...state.filters,
+      }),
+    });
+    if (seq !== state.requestSeq) return;
+    state.trace = trace;
+    state.graphData = trace;
+    renderGraph(trace, trace.direction);
+    renderWarnings([...(state.overview?.warnings || []), ...(trace.warnings || [])]);
+
+    const truncation = trace.truncated ? ' · 已达扫描上限，部分分支未展开' : '';
+    $('traceMeta').textContent = `已扫描 ${trace.scannedAddresses} 个地址 · ${trace.edges.length} 笔转移${truncation}`;
+    $('graphSubtitle').textContent = trace.direction === 'in'
+      ? `向上游追溯资金来源 · ${trace.depth} 层以内`
+      : `向下游追踪资金去向 · ${trace.depth} 层以内`;
+    $('graphNote').textContent = `${trace.note}${trace.truncated ? ' 已达到本次扫描地址上限，部分分支未展开。' : ''}`;
+  } catch (error) {
+    if (seq !== state.requestSeq) return;
+    renderGraphError(error.message);
+    $('traceMeta').textContent = '追踪未完成';
+  } finally {
+    if (seq === state.requestSeq) setTraceBusy(false);
+  }
+}
+
+function renderWarnings(warnings) {
+  const unique = [...new Set((warnings || []).filter(Boolean))];
+  const container = $('graphWarnings');
+  if (!unique.length) {
+    container.hidden = true;
+    container.innerHTML = '';
+    return;
+  }
+  container.hidden = false;
+  container.innerHTML = unique.slice(0, 4).map((warning) => (
+    `<p>注意：${escapeHtml(warning)}</p>`
+  )).join('') + (unique.length > 4 ? `<p>另有 ${unique.length - 4} 条节点警告。</p>` : '');
+}
+
+function renderGraphLoading(message) {
+  $('graphContainer').innerHTML = `
+    <div class="graph-placeholder">
+      <div class="loader-orbit"><span></span></div>
+      <strong>正在生成流向图</strong>
+      <span>${escapeHtml(message)}</span>
+    </div>
+  `;
+}
+
+function renderGraphError(message) {
+  $('graphContainer').innerHTML = `
+    <div class="graph-empty">
+      <strong>流向图暂时无法生成</strong>
+      <span>${escapeHtml(message)}</span>
+      <button class="secondary-button compact" type="button" data-graph-action="retry-trace">重试追踪</button>
+    </div>
+  `;
+}
+
+function transactionGraph(tx) {
+  const nodes = new Map();
+  const edges = [];
+  const ensureNode = (address, level) => {
+    if (!address) return;
+    if (!nodes.has(address)) {
+      nodes.set(address, {
+        address,
+        level,
+        isStart: address === tx.owner,
+      });
+    }
+  };
+
+  for (const transfer of tx.transfers) {
+    ensureNode(transfer.from, 0);
+    ensureNode(transfer.to, 1);
+    edges.push({
+      ...transfer,
+      source: transfer.from,
+      target: transfer.to,
+    });
+  }
+
+  if (!nodes.size && tx.owner) ensureNode(tx.owner, 0);
+  return {
+    nodes: [...nodes.values()],
+    edges,
+    direction: 'tx',
+    start: tx.owner,
+    depth: 1,
+  };
+}
+
+function aggregateEdges(edges) {
+  const groups = new Map();
+  for (const edge of edges) {
+    const key = [
+      edge.source,
+      edge.target,
+      edge.contract || 'TRX',
+      edge.symbol || 'TOKEN',
+      edge.decimals,
+    ].join('|');
+    if (!groups.has(key)) {
+      groups.set(key, {
+        ...edge,
+        value: String(edge.value || '0'),
+        count: 1,
+        txHashes: [edge.txHash],
+      });
+    } else {
+      const group = groups.get(key);
+      try {
+        group.value = (BigInt(group.value) + BigInt(edge.value || 0)).toString();
+      } catch {
+        // Keep the first raw value if malformed chain data is encountered.
+      }
+      group.count += 1;
+      if (!group.txHashes.includes(edge.txHash)) group.txHashes.push(edge.txHash);
+    }
+  }
+  return [...groups.values()];
+}
+
+function renderGraph(graph, mode = 'out') {
+  const container = $('graphContainer');
+  const nodes = graph.nodes || [];
+  const edges = graph.edges || [];
+  state.selectedAddress = null;
+  $('nodeInspector').hidden = true;
+
+  if (!edges.length) {
+    container.innerHTML = `
+      <div class="graph-empty">
+        <strong>没有可展示的资金路径</strong>
+        <span>最近记录中没有符合当前方向、资产和层数条件的转账。可切换“全部资产”、反向追踪或提高层数后重试。</span>
+      </div>
+    `;
+    return;
+  }
+
+  const NODE_W = 208;
+  const NODE_H = 82;
+  const GAP_X = 104;
+  const GAP_Y = 26;
+  const PAD = 26;
+  const maxLevel = Math.max(...nodes.map((node) => Number(node.level) || 0), 0);
+  const xForLevel = (level) => (
+    mode === 'in' ? maxLevel - (Number(level) || 0) : (Number(level) || 0)
+  );
+
+  const columns = new Map();
+  for (const node of nodes) {
+    const xIndex = xForLevel(node.level);
+    if (!columns.has(xIndex)) columns.set(xIndex, []);
+    columns.get(xIndex).push(node);
+  }
+  for (const list of columns.values()) {
+    list.sort((a, b) => Number(b.isStart) - Number(a.isStart) || a.address.localeCompare(b.address));
+  }
+
+  const maxColumnCount = Math.max(...[...columns.values()].map((list) => list.length), 1);
+  const maxXIndex = Math.max(...columns.keys(), 0);
+  const height = Math.max(
+    330,
+    PAD * 2 + maxColumnCount * NODE_H + (maxColumnCount - 1) * GAP_Y,
+  );
+  const width = Math.max(
+    860,
+    PAD * 2 + (maxXIndex + 1) * NODE_W + maxXIndex * GAP_X,
+  );
+
+  const positions = new Map();
+  for (const [xIndex, list] of columns) {
+    const columnHeight = list.length * NODE_H + (list.length - 1) * GAP_Y;
+    let y = (height - columnHeight) / 2;
+    for (const node of list) {
+      positions.set(node.address, {
+        x: PAD + xIndex * (NODE_W + GAP_X),
+        y,
+        node,
+      });
+      y += NODE_H + GAP_Y;
+    }
+  }
+
+  const aggregated = aggregateEdges(edges);
+  const pairIndexes = new Map();
+  const paths = aggregated.map((edge) => {
+    const source = positions.get(edge.source);
+    const target = positions.get(edge.target);
+    if (!source || !target) return '';
+
+    const pairKey = `${edge.source}:${edge.target}`;
+    const pairIndex = pairIndexes.get(pairKey) || 0;
+    pairIndexes.set(pairKey, pairIndex + 1);
+
+    const sx = source.x;
+    const sy = source.y + NODE_H / 2;
+    const tx = target.x;
+    const ty = target.y + NODE_H / 2;
+    const forward = tx >= sx;
+    const x1 = forward ? sx + NODE_W : sx;
+    const x2 = forward ? tx : tx + NODE_W;
+    const dx = Math.max(46, Math.abs(x2 - x1) * 0.42);
+    const bend = pairIndex % 2 === 0 ? Math.min(pairIndex * 9, 24) : -Math.min(pairIndex * 7, 18);
+    const c1x = forward ? x1 + dx : x1 - dx;
+    const c2x = forward ? x2 - dx : x2 + dx;
+    const d = `M ${x1} ${sy} C ${c1x} ${sy + bend}, ${c2x} ${ty - bend}, ${x2} ${ty}`;
+    const midX = (x1 + 3 * c1x + 3 * c2x + x2) / 8;
+    const midY = (sy + 3 * (sy + bend) + 3 * (ty - bend) + ty) / 8;
+    const label = `${formatCompact(edge.value, edge.decimals)} ${edge.symbol || ''}${edge.count > 1 ? ` · ${edge.count}笔` : ''}`;
+    const labelWidth = Math.min(190, label.length * 5.7 + 12);
+    const edgeClass = `flow-edge ${edge.kind === 'trc20' ? 'trc20' : 'trx'} ${forward ? '' : 'backward'}`;
+    const fullValue = formatAmount(edge.value, edge.decimals);
+    const title = `${edge.symbol}: ${fullValue}${edge.count > 1 ? `；共 ${edge.count} 笔` : ''}\n${edge.source} → ${edge.target}\n${edge.txHashes?.[0] || edge.txHash || ''}`;
+
+    return `
+      <g>
+        <title>${escapeHtml(title)}</title>
+        <path class="${edgeClass}" d="${d}" marker-end="url(#arrowhead)"/>
+        <rect class="edge-label-bg" x="${midX - labelWidth / 2}" y="${midY - 9}" width="${labelWidth}" height="16" rx="5"/>
+        <text class="edge-label" x="${midX}" y="${midY - 1}" text-anchor="middle" dominant-baseline="middle">${escapeHtml(label)}</text>
+      </g>
+    `;
+  }).join('');
+
+  const nodeHtml = nodes.map((node) => {
+    const position = positions.get(node.address);
+    if (!position) return '';
+    const incoming = edges.filter((edge) => edge.target === node.address).length;
+    const outgoing = edges.filter((edge) => edge.source === node.address).length;
+    let levelLabel = `第 ${node.level} 层`;
+    if (node.isStart || node.address === graph.start) levelLabel = '追踪起点';
+    else if (mode === 'in') levelLabel = `上游第 ${node.level} 层`;
+    else if (mode === 'tx') levelLabel = node.level === 0 ? '转出地址' : '接收地址';
+
+    return `
+      <button
+        type="button"
+        class="graph-node ${node.isStart || node.address === graph.start ? 'is-start' : ''}"
+        data-node="${escapeHtml(node.address)}"
+        style="left:${position.x}px;top:${position.y}px"
+        title="${escapeHtml(node.address)}"
+      >
+        <span class="node-level">${escapeHtml(levelLabel)}</span>
+        <span class="node-address">${escapeHtml(shortAddress(node.address))}</span>
+        <span class="node-meta">流入 ${incoming} · 流出 ${outgoing} · 点击操作</span>
+      </button>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="graph-scroll">
+      <div class="graph-canvas" style="width:${width}px;height:${height}px">
+        <svg class="graph-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">
+          <defs>
+            <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L8,4 L0,8 Z" fill="rgba(126, 190, 169, 0.62)"/>
+            </marker>
+          </defs>
+          ${paths}
+        </svg>
+        <div class="node-layer">${nodeHtml}</div>
+      </div>
+    </div>
+  `;
+
+  requestAnimationFrame(() => {
+    const scroller = container.querySelector('.graph-scroll');
+    if (scroller && mode === 'in') scroller.scrollLeft = scroller.scrollWidth;
+  });
+}
+
+function selectNode(address) {
+  state.selectedAddress = address;
+  document.querySelectorAll('.graph-node').forEach((node) => {
+    node.classList.toggle('is-selected', node.dataset.node === address);
+  });
+  renderNodeInspector(address);
+}
+
+function renderNodeInspector(address) {
+  const inspector = $('nodeInspector');
+  if (!address) {
+    inspector.hidden = true;
+    inspector.innerHTML = '';
+    return;
+  }
+  inspector.hidden = false;
+  inspector.innerHTML = `
+    <span class="inspector-label">SELECTED ADDRESS</span>
+    <code>${escapeHtml(address)}</code>
+    <div class="inspector-actions">
+      <button type="button" data-node-action="copy">复制</button>
+      <button type="button" data-node-action="query">查询流水</button>
+      <button type="button" data-node-action="out">追踪去向</button>
+      <button type="button" data-node-action="in">追溯来源</button>
+      <a href="${addressUrl(address)}" target="_blank" rel="noopener noreferrer">Tronscan ↗</a>
+      <button type="button" data-node-action="close" aria-label="关闭节点详情">×</button>
+    </div>
+  `;
+}
+
+function renderTable(transfers, isAddressView) {
+  state.tableTransfers = transfers;
+  state.tableIsAddressView = isAddressView;
+  state.tableLimit = 20;
+  renderTablePage();
+}
+
+function renderTablePage() {
+  const transfers = state.tableTransfers;
+  const isAddressView = state.tableIsAddressView;
+  const tbody = $('transferRows');
+  const tableWrap = document.querySelector('.table-wrap');
+  const empty = $('tableEmpty');
+  const more = $('tableMore');
+
+  if (!transfers.length) {
+    tbody.innerHTML = '';
+    tableWrap.hidden = true;
+    empty.hidden = false;
+    more.hidden = true;
+    return;
+  }
+
+  tableWrap.hidden = false;
+  empty.hidden = true;
+  const visibleTransfers = transfers.slice(0, state.tableLimit);
+  tbody.innerHTML = visibleTransfers.map((transfer) => {
+    const date = dateParts(transfer.timestamp);
+    let direction = '转移';
+    let directionClass = 'neutral';
+    if (isAddressView) {
+      if (transfer.direction === 'out') {
+        direction = '流出';
+        directionClass = 'out';
+      } else if (transfer.direction === 'in') {
+        direction = '流入';
+        directionClass = 'in';
+      }
+    }
+    const symbol = transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TOKEN');
+    const amount = splitAmount(transfer.value, transfer.decimals);
+    const rawTitle = transfer.decimals === null || transfer.decimals === undefined
+      ? `原始最小单位：${transfer.value}`
+      : `精确数量：${amount.exact} ${symbol}；原始值：${transfer.value}`;
+
+    return `
+      <tr>
+        <td class="time-cell" title="${escapeHtml(date?.full || '')}">${escapeHtml(date?.table || '—')}</td>
+        <td><span class="direction-badge ${directionClass}">${direction}</span></td>
+        <td>
+          <span class="asset-cell">
+            <i class="asset-icon ${transfer.kind === 'trx' ? 'trx' : ''}">${escapeHtml(symbol.slice(0, 1))}</i>
+            <span class="asset-name">${escapeHtml(symbol)}</span>
+          </span>
+        </td>
+        <td class="amount-cell" title="${escapeHtml(rawTitle)}">
+          <span class="amount-value">${escapeHtml(amount.exact)}</span>
+          <span class="amount-raw">raw ${escapeHtml(transfer.value)}</span>
+        </td>
+        <td><button type="button" class="address-button" data-address="${escapeHtml(transfer.from)}" title="${escapeHtml(transfer.from)}">${escapeHtml(shortAddress(transfer.from))}</button></td>
+        <td><button type="button" class="address-button" data-address="${escapeHtml(transfer.to)}" title="${escapeHtml(transfer.to)}">${escapeHtml(shortAddress(transfer.to))}</button></td>
+        <td><button type="button" class="tx-button" data-tx="${escapeHtml(transfer.txHash)}" title="${escapeHtml(transfer.txHash)}">${escapeHtml(shortHash(transfer.txHash))}</button></td>
+      </tr>
+    `;
+  }).join('');
+
+  const shown = visibleTransfers.length;
+  $('recordCount').textContent = transfers.length > state.tableLimit
+    ? `${shown} / ${transfers.length} 条`
+    : `${transfers.length} 条`;
+
+  if (transfers.length > shown) {
+    const remaining = transfers.length - shown;
+    more.hidden = false;
+    $('showMoreRowsBtn').textContent = `显示更多（剩余 ${remaining} 条）`;
+  } else {
+    more.hidden = true;
+  }
+}
+
+function currentTransfers() {
+  if (state.kind === 'tx') return state.tx?.transfers || [];
+  if (state.kind === 'address') return state.overview?.transfers || [];
+  return [];
+}
+
+function exportCsv() {
+  const transfers = currentTransfers();
+  if (!transfers.length) {
+    showToast('当前没有可导出的转账明细');
+    return;
+  }
+
+  const headers = [
+    '时间', '交易哈希', '方向', '资产类型', '合约地址', '资产符号',
+    '数量（格式化）', '数量（原始值）', '精度', '发送方', '接收方', '区块', '状态', '网络',
+  ];
+  const rows = transfers.map((transfer) => {
+    const amount = formatAmount(transfer.value, transfer.decimals);
+    return [
+      dateParts(transfer.timestamp)?.full || '',
+      transfer.txHash,
+      transfer.direction || 'neutral',
+      transfer.kind,
+      transfer.contract || '',
+      transfer.symbol || '',
+      amount,
+      transfer.value,
+      transfer.decimals ?? '',
+      transfer.from,
+      transfer.to,
+      transfer.blockNumber || '',
+      transfer.status || '',
+      state.network,
+    ];
+  });
+
+  const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const csv = `\ufeff${[headers, ...rows].map((row) => row.map(quote).join(',')).join('\r\n')}`;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  anchor.href = url;
+  anchor.download = `tron-flow-${state.kind}-${stamp}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`已导出 ${transfers.length} 条明细`);
+}
+
+function resetHome(event) {
+  event?.preventDefault();
+  state.requestSeq += 1;
+  state.kind = null;
+  state.tx = null;
+  state.overview = null;
+  state.address = null;
+  state.trace = null;
+  state.graphData = null;
+  state.lastQuery = '';
+  state.selectedAddress = null;
+  $('searchInput').value = '';
+  $('nodeInspector').hidden = true;
+  setSearchBusy(false);
+  setView('empty');
+  updateQueryUrl('');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function bindEvents() {
+  $('searchForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    runQuery($('searchInput').value);
+  });
+
+  $('sampleTx').addEventListener('click', () => {
+    state.network = 'mainnet';
+    updateNetworkButtons();
+    runQuery(SAMPLE_TX);
+  });
+
+  $('sampleAddress').addEventListener('click', () => {
+    state.network = 'mainnet';
+    updateNetworkButtons();
+    runQuery(SAMPLE_ADDRESS);
+  });
+
+  document.querySelectorAll('[data-network]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const next = button.dataset.network;
+      if (next === state.network) return;
+      state.network = next;
+      updateNetworkButtons();
+      updateQueryUrl(state.lastQuery);
+      if (state.lastQuery) await runQuery(state.lastQuery);
+    });
+  });
+
+  $('retryBtn').addEventListener('click', () => {
+    runQuery(state.lastQuery || $('searchInput').value);
+  });
+
+  $('dismissErrorBtn').addEventListener('click', resetHome);
+  $('homeLink').addEventListener('click', resetHome);
+  $('applyTraceBtn').addEventListener('click', () => runTrace());
+  $('exportCsvBtn').addEventListener('click', exportCsv);
+  $('showMoreRowsBtn').addEventListener('click', () => {
+    state.tableLimit += 20;
+    renderTablePage();
+  });
+
+  $('graphContainer').addEventListener('click', (event) => {
+    const retry = event.target.closest('[data-graph-action="retry-trace"]');
+    if (retry) {
+      runTrace();
+      return;
+    }
+    const node = event.target.closest('[data-node]');
+    if (node) selectNode(node.dataset.node);
+  });
+
+  $('nodeInspector').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-node-action]');
+    if (!button || !state.selectedAddress) return;
+    const action = button.dataset.nodeAction;
+    const address = state.selectedAddress;
+    if (action === 'copy') await copyText(address, '地址已复制');
+    if (action === 'query') await loadAddress(address);
+    if (action === 'out') {
+      if (state.kind === 'address' && address === state.address) {
+        $('traceDirection').value = 'out';
+        await runTrace();
+      } else {
+        await loadAddress(address, { direction: 'out' });
+      }
+    }
+    if (action === 'in') {
+      if (state.kind === 'address' && address === state.address) {
+        $('traceDirection').value = 'in';
+        await runTrace();
+      } else {
+        await loadAddress(address, { direction: 'in' });
+      }
+    }
+    if (action === 'close') {
+      state.selectedAddress = null;
+      document.querySelectorAll('.graph-node').forEach((node) => node.classList.remove('is-selected'));
+      $('nodeInspector').hidden = true;
+    }
+  });
+
+  $('transferRows').addEventListener('click', async (event) => {
+    const addressButton = event.target.closest('[data-address]');
+    if (addressButton) {
+      await loadAddress(addressButton.dataset.address);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const txButton = event.target.closest('[data-tx]');
+    if (txButton) {
+      await loadTransaction(txButton.dataset.tx);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+
+  document.querySelector('[data-copy-target="addressFull"]').addEventListener('click', () => {
+    copyText($('addressFull').textContent, '完整地址已复制');
+  });
+}
+
+function init() {
+  bindEvents();
+  const params = new URLSearchParams(window.location.search);
+  const network = params.get('network');
+  if (network === 'nile' || network === 'mainnet') state.network = network;
+  updateNetworkButtons();
+  const query = params.get('q');
+  if (query) {
+    $('searchInput').value = query;
+    runQuery(query);
+  }
+}
+
+init();

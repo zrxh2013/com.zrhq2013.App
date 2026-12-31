@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07110f">
+  <meta name="description" content="只读 TRON 交易与地址资金流向追踪工具，支持 TRX 和 TRC20 资产、逐层去向与来源分析。">
+  <title>FlowScope · TRON 交易流向追踪</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1a16'/%3E%3Cpath d='M16 20h20a8 8 0 0 1 8 8v16M16 32h12a8 8 0 0 1 8 8v4' fill='none' stroke='%2345f0b5' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%2345f0b5'/%3E%3Ccircle cx='44' cy='44' r='4' fill='%2345f0b5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css?v=2">
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+  <div class="grid-overlay"></div>
+
+  <header class="topbar">
+    <a class="brand" href="/" id="homeLink" aria-label="FlowScope 首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M7 9h10a5 5 0 0 1 5 5v9M7 16h6a5 5 0 0 1 5 5v2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="7" cy="9" r="2.2" fill="currentColor"/>
+          <circle cx="22" cy="23" r="2.2" fill="currentColor"/>
+        </svg>
+      </span>
+      <span class="brand-copy">
+        <strong>FlowScope</strong>
+        <small>TRON 资金流向追踪</small>
+      </span>
+    </a>
+
+    <div class="top-actions">
+      <div class="network-switch" role="group" aria-label="选择 TRON 网络">
+        <button type="button" data-network="mainnet" class="is-active" aria-pressed="true">主网</button>
+        <button type="button" data-network="nile" aria-pressed="false">Nile 测试网</button>
+      </div>
+      <span class="read-only-badge"><i></i>只读模式</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero" id="hero">
+      <div class="eyebrow"><span></span> BLOCKCHAIN INTELLIGENCE</div>
+      <h1>让每一笔资产流向<br><em>清晰可见。</em></h1>
+      <p class="hero-description">拆解交易中的 TRX 与 TRC20 转账，沿地址逐层追踪资金去向或来源。</p>
+
+      <form class="search-box" id="searchForm" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/>
+          <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="输入交易哈希（64 位）或 T 开头地址"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="交易哈希或 TRON 地址"
+        >
+        <button class="search-submit" id="searchBtn" type="submit">
+          <span>开始追踪</span>
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4 10h11M11 6l4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </form>
+
+      <div class="search-hints">
+        <span>快速示例</span>
+        <button type="button" class="text-button" id="sampleTx">一笔 USDT 交易</button>
+        <button type="button" class="text-button" id="sampleAddress">一个活跃地址</button>
+        <span class="hint-divider"></span>
+        <span class="hint-secure">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8 13 4v3.7c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V4l5-2.2Z" stroke="currentColor" stroke-width="1.2"/><path d="m5.8 8 1.4 1.4 3-3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          无需钱包，不签名、不发起交易
+        </span>
+      </div>
+    </section>
+
+    <section class="empty-state" id="emptyState">
+      <article class="how-card">
+        <span class="how-index">01</span>
+        <div class="how-icon">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h10M4 17h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="18" cy="16" r="3" stroke="currentColor" stroke-width="1.6"/><path d="m20.3 18.3 1.7 1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </div>
+        <h3>交易级拆解</h3>
+        <p>从合约回执与 Transfer 事件中还原实际收款方、代币数量和交易状态。</p>
+      </article>
+      <article class="how-card">
+        <span class="how-index">02</span>
+        <div class="how-icon">
+          <svg viewBox="0 0 24 24" fill="none"><circle cx="5" cy="6" r="2.2" stroke="currentColor" stroke-width="1.6"/><circle cx="19" cy="6" r="2.2" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="18" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M7.2 6h9.6M6.5 7.8l4 8.2M17.5 7.8l-4 8.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </div>
+        <h3>多层流向图</h3>
+        <p>按地址逐层读取近期交易，支持去向追踪与来源回溯，路径和哈希均可核验。</p>
+      </article>
+      <article class="how-card">
+        <span class="how-index">03</span>
+        <div class="how-icon">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5 19 6v5.2c0 4.2-2.8 7.4-7 9.3-4.2-1.9-7-5.1-7-9.3V6l7-2.5Z" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v4.5M12 15.5v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
+        <h3>明确的分析边界</h3>
+        <p>仅覆盖近期链上记录。进入交易所、跨链桥或内部账本后，不能直接对应现实身份。</p>
+      </article>
+    </section>
+
+    <section class="loading-state" id="loadingState" hidden aria-live="polite">
+      <div class="loader-orbit"><span></span></div>
+      <h2 id="loadingTitle">正在读取链上数据</h2>
+      <p id="loadingText">正在连接 TRON 节点并解析交易，请稍候…</p>
+      <div class="loading-lines"><i></i><i></i><i></i></div>
+    </section>
+
+    <section class="error-state" id="errorState" hidden role="alert">
+      <div class="error-icon">!</div>
+      <div>
+        <h2 id="errorTitle">追踪失败</h2>
+        <p id="errorMessage"></p>
+        <div class="error-actions">
+          <button class="secondary-button" id="retryBtn" type="button">重新尝试</button>
+          <button class="text-button" id="dismissErrorBtn" type="button">返回首页</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="results" id="results" hidden>
+      <section class="summary-grid" id="summaryGrid" aria-label="概览"></section>
+
+      <section class="panel address-panel" id="addressPanel" hidden>
+        <div class="address-main">
+          <div class="address-avatar" id="addressAvatar">T</div>
+          <div class="address-identity">
+            <span class="section-kicker">TRON ADDRESS</span>
+            <div class="address-line">
+              <h2 id="addressFull"></h2>
+              <button class="icon-button" type="button" data-copy-target="addressFull" title="复制完整地址" aria-label="复制地址">
+                <svg viewBox="0 0 20 20" fill="none"><rect x="6.5" y="6.5" width="9" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M13.5 6.5V5A1.5 1.5 0 0 0 12 3.5H5A1.5 1.5 0 0 0 3.5 5v7A1.5 1.5 0 0 0 5 13.5h1.5" stroke="currentColor" stroke-width="1.4"/></svg>
+              </button>
+            </div>
+            <p id="addressMeta"></p>
+          </div>
+          <a class="ghost-link" id="addressExplorer" href="#" target="_blank" rel="noopener noreferrer">在 Tronscan 查看 ↗</a>
+        </div>
+        <div class="token-section">
+          <span class="token-label">非零 TRC20 持仓</span>
+          <div class="token-list" id="tokenList"></div>
+        </div>
+      </section>
+
+      <section class="panel graph-panel">
+        <header class="panel-head">
+          <div>
+            <span class="section-kicker">FLOW GRAPH</span>
+            <h2>资金流向图谱</h2>
+            <p id="graphSubtitle">节点为地址，连线表示资产转移。</p>
+          </div>
+          <div class="panel-actions">
+            <button class="secondary-button compact" id="exportCsvBtn" type="button">
+              <svg viewBox="0 0 20 20" fill="none"><path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 14.5v1A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              导出明细 CSV
+            </button>
+            <a class="secondary-button compact" id="explorerLink" href="#" target="_blank" rel="noopener noreferrer">浏览器查看 ↗</a>
+          </div>
+        </header>
+
+        <div class="trace-controls" id="traceControls" hidden>
+          <div class="control-field">
+            <label for="traceDirection">追踪方向</label>
+            <select id="traceDirection">
+              <option value="out">资金去向（流出）</option>
+              <option value="in">资金来源（流入）</option>
+            </select>
+          </div>
+          <div class="control-field">
+            <label for="traceDepth">展开层数</label>
+            <select id="traceDepth">
+              <option value="1">1 层</option>
+              <option value="2">2 层</option>
+              <option value="3">3 层</option>
+            </select>
+          </div>
+          <div class="control-field">
+            <label for="traceBranch">每地址最多</label>
+            <select id="traceBranch">
+              <option value="3">3 笔</option>
+              <option value="5" selected>5 笔</option>
+              <option value="8">8 笔</option>
+              <option value="10">10 笔</option>
+            </select>
+          </div>
+          <div class="control-field asset-field">
+            <label for="traceAsset">资产</label>
+            <select id="traceAsset">
+              <option value="all">全部资产</option>
+              <option value="TRX">仅 TRX</option>
+            </select>
+          </div>
+          <button class="primary-button trace-submit" id="applyTraceBtn" type="button">重新追踪</button>
+          <span class="trace-meta" id="traceMeta"></span>
+        </div>
+
+        <div class="warning-list" id="graphWarnings" hidden></div>
+        <div class="graph-container" id="graphContainer">
+          <div class="graph-placeholder">正在生成流向图…</div>
+        </div>
+        <div class="node-inspector" id="nodeInspector" hidden></div>
+        <div class="graph-footer">
+          <span class="graph-legend"><i class="legend-trx"></i>TRX <i class="legend-trc20"></i>TRC20 <i class="legend-start"></i>追踪起点</span>
+          <p id="graphNote"></p>
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <header class="panel-head table-head">
+          <div>
+            <span class="section-kicker">VERIFIABLE RECORDS</span>
+            <h2 id="tableTitle">转账明细</h2>
+          </div>
+          <span class="record-count" id="recordCount"></span>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>方向</th>
+                <th>资产</th>
+                <th class="amount-cell">数量</th>
+                <th>发送方</th>
+                <th>接收方</th>
+                <th>交易哈希</th>
+              </tr>
+            </thead>
+            <tbody id="transferRows"></tbody>
+          </table>
+        </div>
+        <div class="table-empty" id="tableEmpty" hidden>没有符合条件的转账记录。</div>
+        <div class="table-more" id="tableMore" hidden>
+          <button class="secondary-button compact" id="showMoreRowsBtn" type="button">显示更多</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <p>FlowScope 只读链上数据 · 数据来自 TRON 公共节点 · 不构成身份归因或合规结论</p>
+    <p>主网 / Nile · TRX &amp; TRC20</p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/app.js?v=2"></script>
+</body>
+</html>

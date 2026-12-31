@@ -1,0 +1,13 @@
+{
+  "name": "tron-flow-tracer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only TRON transaction and fund-flow explorer",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
