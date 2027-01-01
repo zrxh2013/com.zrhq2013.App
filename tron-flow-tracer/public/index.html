@@ -7,7 +7,7 @@
   <meta name="description" content="只读 TRON 交易与地址资金流向追踪工具，支持 TRX 和 TRC20 资产、逐层去向与来源分析。">
   <title>FlowScope · TRON 交易流向追踪</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1a16'/%3E%3Cpath d='M16 20h20a8 8 0 0 1 8 8v16M16 32h12a8 8 0 0 1 8 8v4' fill='none' stroke='%2345f0b5' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%2345f0b5'/%3E%3Ccircle cx='44' cy='44' r='4' fill='%2345f0b5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=4">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -34,6 +34,9 @@
         <button type="button" data-network="mainnet" class="is-active" aria-pressed="true">主网</button>
         <button type="button" data-network="nile" aria-pressed="false">Nile 测试网</button>
       </div>
+      <button class="marker-library-trigger" id="markerLibraryBtn" type="button" aria-haspopup="dialog">
+        本地标记 <span id="markerCount">0</span>
+      </button>
       <span class="read-only-badge"><i></i>只读模式</span>
     </div>
   </header>
@@ -227,7 +230,10 @@
             <span class="section-kicker">VERIFIABLE RECORDS</span>
             <h2 id="tableTitle">转账明细</h2>
           </div>
-          <span class="record-count" id="recordCount"></span>
+          <div class="table-actions">
+            <button class="secondary-button compact" id="markSpecifiedTxBtn" type="button">标记指定交易</button>
+            <span class="record-count" id="recordCount"></span>
+          </div>
         </header>
         <div class="table-wrap">
           <table>
@@ -240,6 +246,7 @@
                 <th>发送方</th>
                 <th>接收方</th>
                 <th>交易哈希</th>
+                <th>本地标记</th>
               </tr>
             </thead>
             <tbody id="transferRows"></tbody>
@@ -258,7 +265,71 @@
     <p>主网 / Nile · TRX &amp; TRC20</p>
   </footer>
 
+  <dialog class="marker-dialog" id="markerDialog" aria-labelledby="markerDialogTitle">
+    <div class="marker-dialog-inner">
+      <header class="marker-dialog-head">
+        <div>
+          <span class="section-kicker">LOCAL AMOUNT MARKER</span>
+          <h2 id="markerDialogTitle">标记该笔金额</h2>
+          <p>按交易哈希和具体转账金额匹配。标签与备注仅保存在当前浏览器。</p>
+        </div>
+        <button class="icon-button" id="closeMarkerDialogBtn" type="button" aria-label="关闭金额标记">×</button>
+      </header>
+
+      <div class="marker-lookup">
+        <label for="markerTxHash">指定交易哈希</label>
+        <div class="marker-lookup-row">
+          <input id="markerTxHash" type="text" maxlength="66" spellcheck="false" autocomplete="off" placeholder="输入 64 位交易哈希" aria-describedby="markerLookupStatus">
+          <button class="primary-button compact" id="loadMarkerTxBtn" type="button">读取交易金额</button>
+        </div>
+        <p class="marker-lookup-status" id="markerLookupStatus" role="status"></p>
+      </div>
+
+      <div class="marker-candidate" id="markerCandidateArea" hidden>
+        <label for="markerTransferSelect">选择该交易中的一笔转账</label>
+        <select id="markerTransferSelect"></select>
+        <div class="marker-transfer-summary" id="markerTransferSummary"></div>
+      </div>
+
+      <form class="marker-edit-form" id="markerEditForm" hidden>
+        <div class="marker-form-grid">
+          <label>
+            <span>本地标签</span>
+            <select id="markerLabelSelect">
+              <option value="review">待复核</option>
+              <option value="watch">重点关注</option>
+              <option value="risk">风险疑点</option>
+              <option value="verified">已核验</option>
+              <option value="none">仅备注</option>
+            </select>
+          </label>
+          <label class="marker-note-field">
+            <span>备注 <small id="markerNoteCount">0 / 500</small></span>
+            <textarea id="markerNoteInput" rows="3" maxlength="500" placeholder="例如：需核对对手方、已确认内部流转、仅作本机分析记录…"></textarea>
+          </label>
+        </div>
+        <div class="marker-form-actions">
+          <button class="primary-button compact" id="saveMarkerBtn" type="submit">保存到本机</button>
+          <button class="text-button danger-text" id="deleteMarkerBtn" type="button" hidden>删除此标记</button>
+          <span class="marker-save-status" id="markerSaveStatus" role="status"></span>
+        </div>
+      </form>
+
+      <section class="marker-library">
+        <header>
+          <h3>当前网络的本机标记</h3>
+          <span id="markerLibraryCount">0 条</span>
+        </header>
+        <div class="marker-library-list" id="markerLibraryList"></div>
+      </section>
+
+      <p class="marker-dialog-disclaimer">
+        这些标签不是链上数据，也不代表链上地址被官方标记；清除浏览器数据会删除备注。导出 JSON 或 HTML 时，相关标记会一并写入文件。
+      </p>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/app.js?v=3"></script>
+  <script type="module" src="/app.js?v=4"></script>
 </body>
 </html>
