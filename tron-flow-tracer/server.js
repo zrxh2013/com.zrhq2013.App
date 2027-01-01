@@ -120,9 +120,9 @@ async function handleApi(request, response, url) {
     const network = normalizeNetwork(body.network);
     if (!body.address) throw new TronApiError('缺少起始地址', 400, 'MISSING_ADDRESS');
     let asset = body.asset || 'all';
-    if (asset !== 'all' && asset !== 'TRX') {
+    if (asset !== 'all' && asset !== 'TRX' && asset !== 'TRC10' && !/^TRC10:\d+$/.test(asset)) {
       asset = normalizeAddress(asset);
-      if (!asset) throw new TronApiError('资产合约地址无效', 400, 'INVALID_ASSET');
+      if (!asset) throw new TronApiError('资产合约地址或 TRC10 ID 无效', 400, 'INVALID_ASSET');
     }
     const result = await traceAddress(network, body.address, {
       depth: body.depth,

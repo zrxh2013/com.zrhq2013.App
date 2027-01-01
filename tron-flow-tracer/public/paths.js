@@ -13,6 +13,8 @@ function sameTransfer(left, right) {
     && left.source === right.source
     && left.target === right.target
     && (left.contract || null) === (right.contract || null)
+    && (left.assetId || null) === (right.assetId || null)
+    && Boolean(left.internal) === Boolean(right.internal)
     && String(left.value) === String(right.value);
 }
 
@@ -22,6 +24,8 @@ function pathDedupKey(hops) {
     hop.source,
     hop.target,
     hop.contract || '',
+    hop.assetId || '',
+    hop.internal ? 'internal' : 'direct',
     hop.value,
   ].join(':')).join('|');
 }
@@ -109,6 +113,8 @@ export function edgeBelongsToPath(edge, path) {
     hop.source === edge.source
     && hop.target === edge.target
     && (hop.contract || null) === (edge.contract || null)
+    && (hop.assetId || null) === (edge.assetId || null)
+    && Boolean(hop.internal) === Boolean(edge.internal)
     && (
       hop.txHash === edge.txHash
       || (Array.isArray(edge.txHashes) && edge.txHashes.includes(hop.txHash))

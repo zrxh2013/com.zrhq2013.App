@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07110f">
-  <meta name="description" content="只读 TRON 交易与地址资金流向追踪工具，支持 TRX 和 TRC20 资产、逐层去向与来源分析。">
+  <meta name="description" content="只读 TRON 交易与地址资金流向追踪工具，支持 TRX、TRC10、TRC20 及节点返回的内部转账、逐层去向与来源分析。">
   <title>FlowScope · TRON 交易流向追踪</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1a16'/%3E%3Cpath d='M16 20h20a8 8 0 0 1 8 8v16M16 32h12a8 8 0 0 1 8 8v4' fill='none' stroke='%2345f0b5' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%2345f0b5'/%3E%3Ccircle cx='44' cy='44' r='4' fill='%2345f0b5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/styles.css?v=4">
+  <link rel="stylesheet" href="/styles.css?v=5">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -45,7 +45,7 @@
     <section class="hero" id="hero">
       <div class="eyebrow"><span></span> BLOCKCHAIN INTELLIGENCE</div>
       <h1>让每一笔资产流向<br><em>清晰可见。</em></h1>
-      <p class="hero-description">拆解交易中的 TRX 与 TRC20 转账，沿地址逐层追踪资金去向或来源。</p>
+      <p class="hero-description">拆解交易中的 TRX、TRC10、TRC20 与已返回的内部转账，沿地址逐层追踪资金去向或来源。</p>
 
       <form class="search-box" id="searchForm" role="search">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -196,6 +196,7 @@
             <select id="traceAsset">
               <option value="all">全部资产</option>
               <option value="TRX">仅 TRX</option>
+              <option value="TRC10">全部 TRC10</option>
             </select>
           </div>
           <button class="primary-button trace-submit" id="applyTraceBtn" type="button">重新追踪</button>
@@ -219,16 +220,17 @@
         </div>
         <div class="node-inspector" id="nodeInspector" hidden></div>
         <div class="graph-footer">
-          <span class="graph-legend"><i class="legend-trx"></i>TRX <i class="legend-trc20"></i>TRC20 <i class="legend-start"></i>追踪起点</span>
+          <span class="graph-legend"><i class="legend-trx"></i>TRX <i class="legend-trc10"></i>TRC10 <i class="legend-trc20"></i>TRC20 <i class="legend-internal"></i>内部 <i class="legend-start"></i>起点</span>
           <p id="graphNote"></p>
         </div>
       </section>
 
       <section class="panel table-panel">
         <header class="panel-head table-head">
-          <div>
+          <div class="table-title-block">
             <span class="section-kicker">VERIFIABLE RECORDS</span>
             <h2 id="tableTitle">转账明细</h2>
+            <p class="table-coverage" id="tableCoverage"></p>
           </div>
           <div class="table-actions">
             <button class="secondary-button compact" id="markSpecifiedTxBtn" type="button">标记指定交易</button>
@@ -262,7 +264,7 @@
 
   <footer class="site-footer">
     <p>FlowScope 只读链上数据 · 数据来自 TRON 公共节点 · 不构成身份归因或合规结论</p>
-    <p>主网 / Nile · TRX &amp; TRC20</p>
+    <p>主网 / Nile · TRX / TRC10 / TRC20</p>
   </footer>
 
   <dialog class="marker-dialog" id="markerDialog" aria-labelledby="markerDialogTitle">
@@ -330,6 +332,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/app.js?v=4"></script>
+  <script type="module" src="/app.js?v=5"></script>
 </body>
 </html>

@@ -21,7 +21,14 @@ export function transferFingerprint(transfer) {
   const from = String(transfer.from || transfer.source || '');
   const to = String(transfer.to || transfer.target || '');
   const contract = String(transfer.contract || (transfer.kind === 'trc20' ? transfer.asset : '') || '');
-  const asset = contract || (transfer.kind === 'trx' || !transfer.asset ? 'TRX' : String(transfer.asset));
+  const trc10Id = transfer.assetId
+    || (transfer.kind === 'trc10' && /^\d+$/.test(String(transfer.asset || '')) ? transfer.asset : '');
+  let asset = contract;
+  if (!asset && (transfer.kind === 'trc10' || trc10Id)) asset = `TRC10:${trc10Id || 'unknown'}`;
+  if (!asset) {
+    const fallback = String(transfer.asset || '');
+    asset = transfer.kind === 'trx' || !fallback || fallback === 'trx' ? 'TRX' : fallback;
+  }
   const value = String(transfer.value ?? transfer.amountRaw ?? '0');
   return [txHash, from, to, asset, value].join('|');
 }
@@ -58,6 +65,8 @@ export function sanitizeStoredMarkers(value) {
         from: String(item.from || ''),
         to: String(item.to || ''),
         contract: String(item.contract || ''),
+        assetId: item.assetId ? String(item.assetId) : null,
+        kind: ['trx', 'trc10', 'trc20'].includes(item.kind) ? item.kind : '',
         symbol: String(item.symbol || ''),
         decimals: item.decimals === null || item.decimals === undefined || item.decimals === ''
           ? null

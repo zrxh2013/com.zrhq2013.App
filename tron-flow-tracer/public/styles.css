@@ -1261,9 +1261,17 @@ select:focus-visible {
   stroke: rgba(72, 240, 182, 0.36);
 }
 
+.flow-edge.trc10 {
+  stroke: rgba(255, 196, 107, 0.4);
+}
+
 .flow-edge.backward {
   stroke: rgba(184, 164, 255, 0.32);
   stroke-dasharray: 5 5;
+}
+
+.flow-edge.internal {
+  stroke-dasharray: 2 4;
 }
 
 .flow-edge-group {
@@ -1465,6 +1473,16 @@ select:focus-visible {
   background: var(--accent);
 }
 
+.graph-legend i.legend-trc10 {
+  background: #ffc46b;
+}
+
+.graph-legend i.legend-internal {
+  height: 0;
+  border-top: 2px dashed rgba(184, 164, 255, 0.8);
+  background: transparent;
+}
+
 .graph-legend i.legend-start {
   width: 8px;
   height: 8px;
@@ -1488,7 +1506,24 @@ select:focus-visible {
   padding-bottom: 16px;
 }
 
+.table-title-block {
+  min-width: 0;
+}
+
+.table-coverage {
+  max-width: 720px;
+  margin: 7px 0 0;
+  color: #789187;
+  font-size: 9px;
+  line-height: 1.65;
+}
+
+.table-coverage:empty {
+  display: none;
+}
+
 .record-count {
+  flex: 0 0 auto;
   color: var(--muted);
   font-family: var(--mono);
   font-size: 10px;
@@ -1608,9 +1643,32 @@ tbody tr:last-child td {
   background: rgba(101, 216, 245, 0.06);
 }
 
+.asset-icon.trc10 {
+  color: #ffc46b;
+  border-color: rgba(255, 196, 107, 0.24);
+  background: rgba(255, 196, 107, 0.07);
+}
+
 .asset-name {
   font-family: var(--mono);
   font-size: 10px;
+}
+
+.origin-tag,
+.internal-badge {
+  padding: 2px 5px;
+  border: 1px solid rgba(184, 164, 255, 0.22);
+  border-radius: 4px;
+  color: #b9a8ef;
+  background: rgba(184, 164, 255, 0.07);
+  font-family: var(--mono);
+  font-size: 8px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.internal-badge {
+  width: fit-content;
 }
 
 .amount-cell {

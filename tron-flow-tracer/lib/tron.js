@@ -332,6 +332,69 @@ export async function getTokenMetadata(network, contractAddress) {
   }
 }
 
+async function getTrc10Metadata(network, assetId) {
+  const id = normalizeTrc10Id(assetId);
+  const fallback = {
+    symbol: id ? `TRC10 #${id}` : 'TRC10',
+    name: 'TRC10',
+    decimals: null,
+  };
+  if (!id) return fallback;
+  const cacheKey = `${network}:trc10:${id}`;
+  if (metadataCache.has(cacheKey)) return metadataCache.get(cacheKey);
+
+  const pending = (async () => {
+    try {
+      const payload = await tronRequest(network, `/v1/assets/${encodeURIComponent(id)}`);
+      const asset = Array.isArray(payload.data) ? payload.data[0] : null;
+      const precision = Number(asset?.precision);
+      if (asset) {
+        return {
+          symbol: String(asset.abbr || asset.name || fallback.symbol).slice(0, 24),
+          name: String(asset.name || asset.abbr || fallback.name).slice(0, 80),
+          decimals: Number.isInteger(precision) && precision >= 0 && precision <= 36 ? precision : null,
+        };
+      }
+    } catch {
+      // The transfer itself remains useful without optional token metadata.
+    }
+    return fallback;
+  })();
+
+  metadataCache.set(cacheKey, pending);
+  setTimeout(() => metadataCache.delete(cacheKey), 60 * 60 * 1000).unref?.();
+  return pending;
+}
+
+async function enrichTransferMetadata(network, transfers) {
+  const trc20Contracts = [...new Set(transfers.filter((t) => t.kind === 'trc20' && t.contract).map((t) => t.contract))].slice(0, 48);
+  const trc10Ids = [...new Set(transfers.filter((t) => t.kind === 'trc10' && t.assetId).map((t) => t.assetId))].slice(0, 24);
+  const [tokenEntries, assetEntries] = await Promise.all([
+    Promise.all(trc20Contracts.map(async (contract) => [contract, await getTokenMetadata(network, contract)])),
+    Promise.all(trc10Ids.map(async (assetId) => [assetId, await getTrc10Metadata(network, assetId)])),
+  ]);
+  const tokenMetadata = new Map(tokenEntries);
+  const assetMetadata = new Map(assetEntries);
+
+  for (const transfer of transfers) {
+    if (transfer.kind === 'trc20') {
+      const metadata = tokenMetadata.get(transfer.contract);
+      if (metadata) {
+        transfer.symbol = transfer.symbol || metadata.symbol;
+        transfer.tokenName = transfer.tokenName || metadata.name;
+        if (transfer.decimals === null && Number.isInteger(metadata.decimals)) transfer.decimals = metadata.decimals;
+      }
+    } else if (transfer.kind === 'trc10') {
+      const metadata = assetMetadata.get(transfer.assetId);
+      if (metadata) {
+        if (!transfer.symbol || transfer.symbol.startsWith('TRC10 #')) transfer.symbol = metadata.symbol;
+        if (!transfer.tokenName || transfer.tokenName === 'TRC10') transfer.tokenName = metadata.name;
+        if (transfer.decimals === null && Number.isInteger(metadata.decimals)) transfer.decimals = metadata.decimals;
+      }
+    }
+  }
+}
+
 function makeTrc20Transfer(item, address) {
   const from = normalizeAddress(item.from);
   const to = normalizeAddress(item.to);
@@ -347,6 +410,7 @@ function makeTrc20Transfer(item, address) {
     blockNumber: item.block_number || null,
     kind: 'trc20',
     contract,
+    assetId: null,
     symbol: item.token_info?.symbol || null,
     tokenName: item.token_info?.name || null,
     decimals: Number.isInteger(decimals) ? decimals : null,
@@ -355,7 +419,13 @@ function makeTrc20Transfer(item, address) {
     value: String(item.value),
     direction,
     status: 'SUCCESS',
+    internal: false,
+    origin: 'direct',
   };
+}
+
+function transactionSucceeded(transaction) {
+  return !transaction.ret?.some((r) => r.contractRet && r.contractRet !== 'SUCCESS');
 }
 
 function makeTrxTransfer(transaction, contract, address) {
@@ -363,7 +433,7 @@ function makeTrxTransfer(transaction, contract, address) {
   const from = normalizeAddress(value?.owner_address);
   const to = normalizeAddress(value?.to_address);
   if (!from || !to || value?.amount === undefined) return null;
-  if (transaction.ret?.some((r) => r.contractRet && r.contractRet !== 'SUCCESS')) return null;
+  if (!transactionSucceeded(transaction)) return null;
   const current = address ? normalizeAddress(address) : null;
   return {
     id: `${transaction.txID}:${from}:${to}:TRX:${value.amount}`,
@@ -372,6 +442,7 @@ function makeTrxTransfer(transaction, contract, address) {
     blockNumber: transaction.blockNumber || null,
     kind: 'trx',
     contract: null,
+    assetId: null,
     symbol: 'TRX',
     tokenName: 'TRON',
     decimals: 6,
@@ -380,32 +451,183 @@ function makeTrxTransfer(transaction, contract, address) {
     value: String(value.amount),
     direction: current === from ? 'out' : current === to ? 'in' : 'neutral',
     status: 'SUCCESS',
+    internal: false,
+    origin: 'direct',
   };
 }
 
-export async function getAddressTransfers(network, address, limit = 50, asset = 'all') {
+function normalizeTrc10Id(input) {
+  const value = String(input ?? '').trim();
+  if (!value) return '';
+  const hex = value.replace(/^0x/i, '');
+  if (/^[0-9a-fA-F]+$/.test(hex) && hex.length % 2 === 0) {
+    const decoded = Buffer.from(hex, 'hex').toString('utf8').replace(/\0/g, '').trim();
+    if (/^\d+$/.test(decoded)) return decoded;
+  }
+  return value;
+}
+
+function makeTrc10Transfer(transaction, contract, address) {
+  const value = contract?.parameter?.value;
+  const from = normalizeAddress(value?.owner_address);
+  const to = normalizeAddress(value?.to_address);
+  const assetId = normalizeTrc10Id(value?.asset_name ?? value?.asset_id);
+  if (!from || !to || !assetId || value?.amount === undefined) return null;
+  if (!transactionSucceeded(transaction)) return null;
+  const current = address ? normalizeAddress(address) : null;
+  return {
+    id: `${transaction.txID}:${from}:${to}:TRC10:${assetId}:${value.amount}`,
+    txHash: transaction.txID,
+    timestamp: transaction.block_timestamp || null,
+    blockNumber: transaction.blockNumber || null,
+    kind: 'trc10',
+    contract: null,
+    assetId,
+    symbol: null,
+    tokenName: 'TRC10',
+    decimals: null,
+    from,
+    to,
+    value: String(value.amount),
+    direction: current === from ? 'out' : current === to ? 'in' : 'neutral',
+    status: 'SUCCESS',
+    internal: false,
+    origin: 'direct',
+  };
+}
+
+function makeInternalTransfers(transaction, info, address) {
+  const internalTransactions = info?.internal_transactions || transaction.internal_transactions || [];
+  if (!Array.isArray(internalTransactions) || !transactionSucceeded(transaction)) return [];
+  const current = address ? normalizeAddress(address) : null;
+  const transfers = [];
+
+  internalTransactions.forEach((item, internalIndex) => {
+    if (!item || item.rejected === true) return;
+    const from = normalizeAddress(item.caller_address);
+    const to = normalizeAddress(item.transferTo_address || item.transfer_to_address);
+    if (!from || !to) return;
+    let values = item.callValueInfo || item.call_value_info;
+    if (!Array.isArray(values) || !values.length) {
+      if (item.callvalue !== undefined || item.call_value !== undefined) {
+        values = [{
+          callValue: item.callvalue ?? item.call_value,
+          tokenId: item.tokenId ?? item.token_id,
+        }];
+      } else {
+        values = [];
+      }
+    }
+
+    values.forEach((call, callIndex) => {
+      const rawValue = call?.callValue ?? call?.call_value ?? call?.value;
+      if (rawValue === undefined || rawValue === null) return;
+      const assetId = normalizeTrc10Id(call.tokenId ?? call.token_id);
+      const kind = assetId ? 'trc10' : 'trx';
+      transfers.push({
+        id: `${transaction.txID}:internal:${item.hash || internalIndex}:${callIndex}`,
+        txHash: transaction.txID,
+        timestamp: transaction.block_timestamp || info?.blockTimeStamp || null,
+        blockNumber: info?.blockNumber || transaction.blockNumber || null,
+        kind,
+        contract: null,
+        assetId: assetId || null,
+        symbol: kind === 'trx' ? 'TRX' : null,
+        tokenName: kind === 'trx' ? 'TRON' : 'TRC10',
+        decimals: kind === 'trx' ? 6 : null,
+        from,
+        to,
+        value: String(rawValue),
+        direction: current === from ? 'out' : current === to ? 'in' : 'neutral',
+        status: 'SUCCESS',
+        internal: true,
+        origin: 'internal',
+        internalHash: item.hash || null,
+      });
+    });
+  });
+
+  return transfers;
+}
+
+function readNextFingerprint(payload) {
+  if (payload?.meta?.fingerprint) return String(payload.meta.fingerprint);
+  const next = payload?.meta?.links?.next;
+  if (!next) return '';
+  try {
+    return new URL(next).searchParams.get('fingerprint') || '';
+  } catch {
+    return '';
+  }
+}
+
+async function getAccountHistoryPages(network, endpoint, safeLimit, maxPages) {
+  const data = [];
+  let fingerprint = '';
+  let pages = 0;
+  let hasMore = false;
+
+  while (pages < maxPages) {
+    const params = new URLSearchParams({
+      limit: String(safeLimit),
+      only_confirmed: 'true',
+    });
+    if (fingerprint) params.set('fingerprint', fingerprint);
+    const payload = await tronRequest(network, `${endpoint}?${params.toString()}`, { ttl: 45_000 });
+    const pageData = Array.isArray(payload.data) ? payload.data : [];
+    data.push(...pageData);
+    pages += 1;
+
+    const nextLink = payload.meta?.links?.next;
+    const nextFingerprint = readNextFingerprint(payload);
+    const advancesFingerprint = Boolean(nextFingerprint && nextFingerprint !== fingerprint);
+    hasMore = Boolean(nextLink || (advancesFingerprint && pageData.length === safeLimit));
+    if (!hasMore || !nextFingerprint || !advancesFingerprint || pages >= maxPages) break;
+    fingerprint = nextFingerprint;
+  }
+
+  return { data, pages, hasMore };
+}
+
+function matchesAssetFilter(transfer, asset) {
+  if (asset === 'all') return true;
+  if (asset === 'TRX') return transfer.kind === 'trx';
+  if (asset === 'TRC10') return transfer.kind === 'trc10';
+  if (typeof asset === 'string' && asset.startsWith('TRC10:')) {
+    return transfer.kind === 'trc10' && transfer.assetId === asset.slice(6);
+  }
+  return transfer.kind === 'trc20' && transfer.contract === asset;
+}
+
+function coverageSummary(result) {
+  if (result.status === 'rejected') return { status: 'error', pages: 0, records: 0, hasMore: false };
+  if (result.value?.skipped) return { status: 'skipped', pages: 0, records: 0, hasMore: false };
+  return {
+    status: 'ok',
+    pages: result.value?.pages || 0,
+    records: result.value?.data?.length || 0,
+    hasMore: Boolean(result.value?.hasMore),
+  };
+}
+
+export async function getAddressTransfers(network, address, limit = 50, asset = 'all', options = {}) {
   const normalized = normalizeAddress(address);
   if (!normalized) throw new TronApiError('地址格式无效', 400, 'INVALID_ADDRESS');
   const safeLimit = Math.min(100, Math.max(10, Number(limit) || 50));
-  const wantTrc20 = asset !== 'TRX';
-  const wantTrx = asset === 'all' || asset === 'TRX';
-  const emptyResult = Promise.resolve({ data: [] });
+  const maxPages = Math.min(3, Math.max(1, Number(options.maxPages) || 1));
+  const isTrc10Filter = asset === 'TRC10' || (typeof asset === 'string' && asset.startsWith('TRC10:'));
+  const wantTrc20 = asset === 'all' || (asset !== 'TRX' && !isTrc10Filter);
+  const wantTrx = asset === 'all' || asset === 'TRX' || isTrc10Filter;
+  const skipped = Promise.resolve({ data: [], pages: 0, hasMore: false, skipped: true });
+  const endpoint = `/v1/accounts/${normalized}/transactions`;
 
   const [trc20Result, trxResult] = await Promise.allSettled([
     wantTrc20
-      ? tronRequest(
-        network,
-        `/v1/accounts/${normalized}/transactions/trc20?limit=${safeLimit}&only_confirmed=true`,
-        { ttl: 45_000 },
-      )
-      : emptyResult,
+      ? getAccountHistoryPages(network, `${endpoint}/trc20`, safeLimit, maxPages)
+      : skipped,
     wantTrx
-      ? tronRequest(
-        network,
-        `/v1/accounts/${normalized}/transactions?limit=${safeLimit}&only_confirmed=true`,
-        { ttl: 45_000 },
-      )
-      : emptyResult,
+      ? getAccountHistoryPages(network, endpoint, safeLimit, maxPages)
+      : skipped,
   ]);
 
   const warnings = [];
@@ -413,13 +635,13 @@ export async function getAddressTransfers(network, address, limit = 50, asset = 
     warnings.push(`TRC20 记录读取失败：${trc20Result.reason.message}`);
   }
   if (trxResult.status === 'rejected') {
-    warnings.push(`TRX 记录读取失败：${trxResult.reason.message}`);
+    warnings.push(`TRX/TRC10 记录读取失败：${trxResult.reason.message}`);
   }
   if (trc20Result.status === 'rejected' && trxResult.status === 'rejected') {
     throw new TronApiError('地址交易记录暂时无法读取，请稍后重试', 502, 'UPSTREAM_UNAVAILABLE');
   }
 
-  const transfers = [];
+  let transfers = [];
   if (trc20Result.status === 'fulfilled') {
     for (const item of trc20Result.value?.data || []) {
       if (item.type && item.type !== 'Transfer') continue;
@@ -430,34 +652,35 @@ export async function getAddressTransfers(network, address, limit = 50, asset = 
   if (trxResult.status === 'fulfilled') {
     for (const transaction of trxResult.value?.data || []) {
       for (const contract of transaction.raw_data?.contract || []) {
-        if (contract.type !== 'TransferContract') continue;
-        const transfer = makeTrxTransfer(transaction, contract, normalized);
-        if (transfer) transfers.push(transfer);
+        if (contract.type === 'TransferContract') {
+          const transfer = makeTrxTransfer(transaction, contract, normalized);
+          if (transfer) transfers.push(transfer);
+        } else if (contract.type === 'TransferAssetContract') {
+          const transfer = makeTrc10Transfer(transaction, contract, normalized);
+          if (transfer) transfers.push(transfer);
+        }
       }
+      transfers.push(...makeInternalTransfers(transaction, null, normalized));
     }
   }
 
-  const missingMetadata = [...new Set(
-    transfers
-      .filter((item) => item.kind === 'trc20' && (!item.symbol || item.decimals === null))
-      .map((item) => item.contract),
-  )];
-  if (missingMetadata.length) {
-    const metadata = await Promise.all(
-      missingMetadata.slice(0, 12).map((contract) => getTokenMetadata(network, contract)),
-    );
-    const byContract = new Map(metadata.map((item) => [item.contract, item]));
-    for (const transfer of transfers) {
-      const meta = byContract.get(transfer.contract);
-      if (!meta) continue;
-      transfer.symbol = transfer.symbol || meta.symbol;
-      if (transfer.decimals === null) transfer.decimals = meta.decimals;
-      transfer.tokenName = transfer.tokenName || meta.name;
-    }
-  }
-
+  transfers = transfers.filter((transfer) => matchesAssetFilter(transfer, asset));
+  await enrichTransferMetadata(network, transfers);
   transfers.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  return { transfers, warnings };
+
+  const coverage = {
+    pageSize: safeLimit,
+    maxPages,
+    transactions: coverageSummary(trxResult),
+    trc20: coverageSummary(trc20Result),
+    internalTransfers: transfers.filter((item) => item.internal).length,
+    trc10Transfers: transfers.filter((item) => item.kind === 'trc10').length,
+  };
+  coverage.hasMoreHistory = Boolean(coverage.transactions.hasMore || coverage.trc20.hasMore);
+  coverage.historyLimited = coverage.hasMoreHistory
+    && (coverage.transactions.pages >= maxPages || coverage.trc20.pages >= maxPages);
+
+  return { transfers, warnings, coverage };
 }
 
 export async function getAddressOverview(network, address) {
@@ -466,7 +689,7 @@ export async function getAddressOverview(network, address) {
 
   const [accountResult, transferResult] = await Promise.allSettled([
     tronRequest(network, `/v1/accounts/${normalized}`, { ttl: 20_000 }),
-    getAddressTransfers(network, normalized, 50),
+    getAddressTransfers(network, normalized, 100, 'all', { maxPages: 2 }),
   ]);
 
   const warnings = [];
@@ -478,8 +701,10 @@ export async function getAddressOverview(network, address) {
   }
 
   let transfers = [];
+  let coverage = null;
   if (transferResult.status === 'fulfilled') {
     transfers = transferResult.value.transfers;
+    coverage = transferResult.value.coverage;
     warnings.push(...transferResult.value.warnings);
   } else {
     warnings.push(transferResult.reason.message);
@@ -520,6 +745,7 @@ export async function getAddressOverview(network, address) {
     tokensTruncated: rawTokenBalances.length > tokens.length,
     transferCount: transfers.length,
     transfers,
+    coverage,
     warnings: [...new Set(warnings)],
     scannedAt: Date.now(),
   };
@@ -547,6 +773,7 @@ function parseTransactionTransfers(network, transaction, info) {
       blockNumber: info.blockNumber || null,
       kind: 'trc20',
       contract,
+      assetId: null,
       symbol: null,
       tokenName: null,
       decimals: null,
@@ -555,18 +782,25 @@ function parseTransactionTransfers(network, transaction, info) {
       value,
       direction: 'neutral',
       status: 'SUCCESS',
+      internal: false,
+      origin: 'event',
     });
   }
 
+  const transactionWithTime = {
+    ...transaction,
+    block_timestamp: info?.blockTimeStamp || transaction.raw_data?.timestamp,
+  };
   for (const contract of contracts) {
-    if (contract.type !== 'TransferContract') continue;
-    const transfer = makeTrxTransfer(
-      { ...transaction, block_timestamp: info?.blockTimeStamp || transaction.raw_data?.timestamp },
-      contract,
-      null,
-    );
-    if (transfer) transfers.push(transfer);
+    if (contract.type === 'TransferContract') {
+      const transfer = makeTrxTransfer(transactionWithTime, contract, null);
+      if (transfer) transfers.push(transfer);
+    } else if (contract.type === 'TransferAssetContract') {
+      const transfer = makeTrc10Transfer(transactionWithTime, contract, null);
+      if (transfer) transfers.push(transfer);
+    }
   }
+  transfers.push(...makeInternalTransfers(transactionWithTime, info, null));
 
   return { transfers, owner };
 }
@@ -606,20 +840,7 @@ export async function getTransaction(network, hash) {
   const contractValue = firstContract?.parameter?.value;
   const calledContract = normalizeAddress(contractValue?.contract_address);
 
-  const missingMetadata = [...new Set(
-    transfers.filter((item) => item.kind === 'trc20').map((item) => item.contract),
-  )];
-  const metadata = await Promise.all(
-    missingMetadata.map((contract) => getTokenMetadata(network, contract).catch(() => null)),
-  );
-  const byContract = new Map(metadata.filter(Boolean).map((item) => [item.contract, item]));
-  for (const transfer of transfers) {
-    const meta = byContract.get(transfer.contract);
-    if (!meta) continue;
-    transfer.symbol = meta.symbol;
-    transfer.decimals = meta.decimals;
-    transfer.tokenName = meta.name;
-  }
+  await enrichTransferMetadata(network, transfers);
 
   const status = transaction.ret?.[0]?.contractRet
     || info?.receipt?.result
@@ -639,6 +860,11 @@ export async function getTransaction(network, hash) {
     energyUsed: info?.receipt?.energy_usage_total || 0,
     netUsed: info?.receipt?.net_usage || 0,
     transfers,
+    coverage: {
+      internalTransfers: transfers.filter((item) => item.internal).length,
+      trc10Transfers: transfers.filter((item) => item.kind === 'trc10').length,
+      source: info ? 'transaction-and-receipt' : 'transaction-only',
+    },
     warnings,
     explorerUrl: `${NETWORKS[network].explorer}/#/transaction/${txHash}`,
     scannedAt: Date.now(),
@@ -662,6 +888,7 @@ export async function traceAddress(network, startAddress, options = {}) {
   const expanded = new Set();
   const warnings = [];
   let truncated = false;
+  let historyLimitedAddresses = 0;
 
   const addNode = (address, level) => {
     if (!nodes.has(address)) {
@@ -680,6 +907,7 @@ export async function traceAddress(network, startAddress, options = {}) {
     try {
       result = await getAddressTransfers(network, current.address, 50, asset);
       warnings.push(...result.warnings);
+      if (result.coverage?.historyLimited) historyLimitedAddresses += 1;
     } catch (error) {
       warnings.push(`${current.address}：${error.message}`);
       continue;
@@ -689,9 +917,7 @@ export async function traceAddress(network, startAddress, options = {}) {
       if (transfer.from === transfer.to) return false;
       if (direction === 'out' && transfer.from !== current.address) return false;
       if (direction === 'in' && transfer.to !== current.address) return false;
-      if (asset === 'TRX') return transfer.kind === 'trx';
-      if (asset !== 'all') return transfer.contract === asset;
-      return true;
+      return matchesAssetFilter(transfer, asset);
     });
 
     candidates.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
@@ -711,11 +937,15 @@ export async function traceAddress(network, startAddress, options = {}) {
         source,
         target,
         asset: transfer.kind,
+        kind: transfer.kind,
         contract: transfer.contract,
-        symbol: transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TOKEN'),
+        assetId: transfer.assetId || null,
+        symbol: transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : transfer.kind === 'trc10' ? `TRC10 #${transfer.assetId}` : 'TOKEN'),
         decimals: transfer.decimals,
         value: transfer.value,
         timestamp: transfer.timestamp,
+        internal: Boolean(transfer.internal),
+        origin: transfer.origin || 'direct',
       });
 
       if (nextLevel < depth && !queued.has(next) && !expanded.has(next)) {
@@ -744,8 +974,14 @@ export async function traceAddress(network, startAddress, options = {}) {
     edges,
     scannedAddresses: expanded.size,
     truncated,
+    coverage: {
+      pageSize: 50,
+      maxPages: 1,
+      historyLimitedAddresses,
+      note: '每个已扫描地址仅读取第一页近期普通交易和 TRC20 记录；内部转账仅包含节点响应中已返回的部分。',
+    },
     warnings: [...new Set(warnings)],
-    note: '仅基于各地址最近的已确认 TRX 直接转账与 TRC20 Transfer 记录，不包含完整历史、内部交易和交易所内部账本。',
+    note: '基于各地址最近的已确认 TRX/TRC10 直接转账、TRC20 Transfer 记录，以及接口已返回的合约内部 TRX/TRC10 转账；不包含完整历史、所有内部调用、跨链桥、交易所内部账本或现实身份归因。',
     generatedAt: Date.now(),
   };
 }

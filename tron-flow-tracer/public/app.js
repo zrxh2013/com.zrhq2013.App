@@ -3,7 +3,7 @@ import {
   isValidTargetAddress,
   edgeBelongsToPath,
   pathContainsAddress,
-} from './paths.js';
+} from './paths.js?v=5';
 import {
   MARKER_LABELS,
   MARKER_STORAGE_KEY,
@@ -13,7 +13,7 @@ import {
   markerLabel,
   markerTitle,
   sanitizeStoredMarkers,
-} from './markers.js';
+} from './markers.js?v=5';
 
 const SAMPLE_TX = 'dbd2203398edee62735faaad2e645e34d70766e5a868b7ae0ba9f0b055c19e3d';
 const SAMPLE_ADDRESS = 'TLp8x6sganBk6769sigG2B5mfkcUFpX8Ma';
@@ -288,7 +288,7 @@ function updateMarkerCounts() {
 
 function markerCandidateText(transfer) {
   const amount = formatAmount(transfer.value, transfer.decimals);
-  const symbol = transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TOKEN');
+  const symbol = assetSymbol(transfer);
   return `${amount} ${symbol} · ${shortAddress(transfer.from || transfer.source)} → ${shortAddress(transfer.to || transfer.target)}`;
 }
 
@@ -376,7 +376,7 @@ function selectMarkerCandidate(key) {
   const marker = amountMarkerFor(transfer);
   const from = transfer.from || transfer.source;
   const to = transfer.to || transfer.target;
-  const symbol = transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TOKEN');
+  const symbol = assetSymbol(transfer);
   const time = dateParts(transfer.timestamp)?.full || '时间未知';
 
   $('markerTransferSummary').innerHTML = `
@@ -486,7 +486,9 @@ function saveAmountMarker(event) {
     from: String(transfer.from || transfer.source || ''),
     to: String(transfer.to || transfer.target || ''),
     contract: String(transfer.contract || ''),
-    symbol: String(transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : '')),
+    assetId: transfer.assetId ? String(transfer.assetId) : null,
+    kind: String(transfer.kind || ''),
+    symbol: String(assetSymbol(transfer)),
     decimals: transfer.decimals ?? null,
     value: String(transfer.value ?? '0'),
     timestamp: transfer.timestamp ?? null,
@@ -703,10 +705,11 @@ function renderTransaction(tx) {
   $('nodeInspector').hidden = true;
   $('explorerLink').href = tx.explorerUrl || txUrl(tx.hash);
   $('explorerLink').hidden = false;
-  $('graphSubtitle').textContent = `交易内直接资产转移 · ${tx.transfers.length} 笔记录`;
-  $('graphNote').textContent = '此图仅展示该交易内的直接 TRX / TRC20 转移。点击地址节点可继续查询流水或追踪后续去向。';
+  $('graphSubtitle').textContent = `交易内资产转移 · ${tx.transfers.length} 笔记录`;
+  $('graphNote').textContent = '此图展示该交易的 TRX/TRC10 直接转账、TRC20 事件及节点回执中已返回的内部转账；并非所有合约调用的完整资金展开。';
   $('traceMeta').textContent = '';
   $('tableTitle').textContent = '交易资产转移';
+  $('tableCoverage').textContent = `按交易与回执解析；识别到 ${tx.coverage?.trc10Transfers || 0} 条 TRC10、${tx.coverage?.internalTransfers || 0} 条内部记录，未返回的内部调用仍可能遗漏。`;
   $('recordCount').textContent = `${tx.transfers.length} 条`;
   renderTable(tx.transfers, false);
   renderWarnings(tx.warnings);
@@ -780,29 +783,79 @@ function renderAddress(overview) {
   $('explorerLink').href = addressUrl(overview.address);
   $('explorerLink').hidden = false;
   $('graphSubtitle').textContent = `从 ${shortAddress(overview.address)} 出发，逐层读取近期转账`;
-  $('graphNote').textContent = '追踪基于每个地址最近的已确认交易，不包含完整历史、合约内部转账与交易所内部账本。';
+  $('graphNote').textContent = '追踪基于近期已确认的 TRX/TRC10、TRC20 及节点已返回的内部记录，不包含完整历史、所有内部调用与交易所内部账本。';
   $('traceMeta').textContent = '准备扫描…';
   $('tableTitle').textContent = '地址最近流水';
+  $('tableCoverage').textContent = historyCoverageText(overview.coverage);
   $('recordCount').textContent = `${overview.transfers.length} 条`;
   renderTable(overview.transfers, true);
   renderWarnings(overview.warnings);
   renderGraphLoading('正在逐层扫描地址，公共节点繁忙时可能需要 10–30 秒…');
 }
 
+function assetSymbol(transfer) {
+  const kind = transfer.kind || transfer.asset;
+  if (transfer.symbol) return transfer.symbol;
+  if (kind === 'trx') return 'TRX';
+  if (kind === 'trc10') return `TRC10 #${transfer.assetId || '?'}`;
+  return kind === 'trc20' ? 'TRC20' : 'TOKEN';
+}
+
+function assetIdentifier(transfer) {
+  const kind = transfer.kind || transfer.asset;
+  if (transfer.contract) return transfer.contract;
+  if (kind === 'trc10') return `TRC10 ID ${transfer.assetId || '未知'}`;
+  return kind === 'trx' ? 'TRX' : '—';
+}
+
+function originLabel(transfer) {
+  if (transfer.internal) return '内部转账';
+  if (transfer.origin === 'event') return '合约事件';
+  return '直接转账';
+}
+
+function historyCoverageText(coverage) {
+  if (!coverage) return '仅展示本次接口返回的近期记录，不代表完整历史；内部转账以节点实际返回为准。';
+  const failedSources = [coverage.transactions, coverage.trc20]
+    .filter((source) => source?.status === 'error').length;
+  const parts = [];
+  if (failedSources) parts.push(`${failedSources} 个记录来源读取失败，当前列表不完整`);
+  if (coverage.historyLimited) {
+    parts.push(`每个来源最多读取 ${coverage.maxPages} 页，仍有更早记录未载入`);
+  } else if (coverage.hasMoreHistory) {
+    parts.push('接口提示仍有更早记录，当前尚未继续翻页');
+  }
+  parts.push('不等同完整历史；合约内部转账仅覆盖节点已返回的部分');
+  return `${parts.join('；')}。`;
+}
+
 function populateAssetOptions(transfers) {
   const select = $('traceAsset');
   const assets = new Map();
   for (const transfer of transfers) {
-    if (transfer.kind !== 'trc20' || !transfer.contract) continue;
-    if (!assets.has(transfer.contract)) {
-      assets.set(transfer.contract, transfer.symbol || shortAddress(transfer.contract));
+    if (transfer.kind === 'trc20' && transfer.contract) {
+      if (!assets.has(transfer.contract)) {
+        assets.set(transfer.contract, {
+          value: transfer.contract,
+          label: `${transfer.symbol || shortAddress(transfer.contract)} · ${shortAddress(transfer.contract)}`,
+        });
+      }
+    } else if (transfer.kind === 'trc10' && transfer.assetId) {
+      const value = `TRC10:${transfer.assetId}`;
+      if (!assets.has(value)) {
+        assets.set(value, {
+          value,
+          label: `${transfer.symbol || `TRC10 #${transfer.assetId}`} · ID ${transfer.assetId}`,
+        });
+      }
     }
   }
   select.innerHTML = [
     '<option value="all">全部资产</option>',
     '<option value="TRX">仅 TRX</option>',
-    ...[...assets.entries()].map(([contract, symbol]) => (
-      `<option value="${escapeHtml(contract)}">${escapeHtml(symbol)} · ${escapeHtml(shortAddress(contract))}</option>`
+    '<option value="TRC10">全部 TRC10</option>',
+    ...[...assets.values()].map(({ value, label }) => (
+      `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`
     )),
   ].join('');
 }
@@ -861,7 +914,10 @@ async function runTrace(seq = state.requestSeq) {
     $('graphSubtitle').textContent = trace.direction === 'in'
       ? `向上游追溯资金来源 · ${trace.depth} 层以内`
       : `向下游追踪资金去向 · ${trace.depth} 层以内`;
-    $('graphNote').textContent = `${trace.note}${trace.truncated ? ' 已达到本次扫描地址上限，部分分支未展开。' : ''}`;
+    const historyLimit = trace.coverage?.historyLimitedAddresses
+      ? ` ${trace.coverage.historyLimitedAddresses} 个已扫描地址仍有更早历史未载入。`
+      : '';
+    $('graphNote').textContent = `${trace.note}${historyLimit}${trace.truncated ? ' 已达到本次扫描地址上限，部分分支未展开。' : ''}`;
   } catch (error) {
     if (seq !== state.requestSeq) return;
     renderGraphError(error.message);
@@ -984,7 +1040,7 @@ function renderPathResults() {
       ${activePath.hops.map((hop, hopIndex) => {
         const date = dateParts(hop.timestamp);
         const amount = formatAmount(hop.value, hop.decimals);
-        const asset = escapeHtml(hop.symbol || (hop.asset === 'trx' ? 'TRX' : '代币'));
+        const asset = escapeHtml(assetSymbol(hop));
         const marker = amountMarkerFor(hop);
         return `
           <li class="path-hop ${marker ? 'has-amount-marker' : ''}">
@@ -997,6 +1053,7 @@ function renderPathResults() {
               </div>
               <div class="path-hop-meta">
                 <strong>${amount} ${asset}</strong>
+                ${hop.internal ? '<span class="internal-badge">内部记录</span>' : ''}
                 <span>${date ? date.full : '时间未知'}</span>
                 <a href="${txUrl(hop.txHash)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(hop.txHash)}">核验交易 ${escapeHtml(shortHash(hop.txHash))} ↗</a>
                 <button class="path-marker-button ${marker ? 'has-marker' : ''}" type="button" data-path-hop-index="${hopIndex}">
@@ -1086,9 +1143,10 @@ function aggregateEdges(edges) {
     const key = [
       edge.source,
       edge.target,
-      edge.contract || 'TRX',
+      edge.contract || edge.assetId || 'TRX',
       edge.symbol || 'TOKEN',
       edge.decimals,
+      edge.internal ? 'internal' : (edge.origin || 'direct'),
     ].join('|');
     if (!groups.has(key)) {
       groups.set(key, {
@@ -1209,12 +1267,13 @@ function renderGraph(graph, mode = 'out') {
     const labelWidth = Math.min(190, label.length * 5.7 + 12);
     const onPath = Boolean(activePath && edgeBelongsToPath(edge, activePath));
     const hasLocalMarker = edge.localMarkers.length > 0;
-    const edgeClass = `flow-edge ${edge.kind === 'trc20' ? 'trc20' : 'trx'} ${forward ? '' : 'backward'} ${onPath ? 'is-path' : ''} ${hasLocalMarker ? 'has-local-marker' : ''}`;
+    const edgeKind = edge.kind || edge.asset;
+    const edgeClass = `flow-edge ${edgeKind === 'trc20' ? 'trc20' : edgeKind === 'trc10' ? 'trc10' : 'trx'} ${edge.internal ? 'internal' : ''} ${forward ? '' : 'backward'} ${onPath ? 'is-path' : ''} ${hasLocalMarker ? 'has-local-marker' : ''}`;
     const groupClass = `flow-edge-group ${activePath ? (onPath ? 'is-path' : 'is-dimmed') : ''} ${hasLocalMarker ? 'group-has-marker' : ''}`;
     const arrow = onPath ? 'url(#arrowhead-path)' : 'url(#arrowhead)';
     const fullValue = formatAmount(edge.value, edge.decimals);
     const localMarkerText = edge.localMarkers.map((item) => `本地标记：${markerTitle(item)}`).join('\n');
-    const title = `${edge.symbol}: ${fullValue}${edge.count > 1 ? `；共 ${edge.count} 笔` : ''}\n${edge.source} → ${edge.target}\n${edge.txHashes?.[0] || edge.txHash || ''}${localMarkerText ? `\n${localMarkerText}` : ''}`;
+    const title = `${edge.symbol}: ${fullValue}${edge.count > 1 ? `；共 ${edge.count} 笔` : ''}\n${originLabel(edge)}${edge.assetId ? ` · TRC10 ID ${edge.assetId}` : ''}\n${edge.source} → ${edge.target}\n${edge.txHashes?.[0] || edge.txHash || ''}${localMarkerText ? `\n${localMarkerText}` : ''}`;
 
     return `
       <g class="${groupClass}">
@@ -1353,7 +1412,7 @@ function renderTablePage() {
         directionClass = 'in';
       }
     }
-    const symbol = transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TOKEN');
+    const symbol = assetSymbol(transfer);
     const amount = splitAmount(transfer.value, transfer.decimals);
     const rawTitle = transfer.decimals === null || transfer.decimals === undefined
       ? `原始最小单位：${transfer.value}`
@@ -1365,9 +1424,10 @@ function renderTablePage() {
         <td class="time-cell" title="${escapeHtml(date?.full || '')}">${escapeHtml(date?.table || '—')}</td>
         <td><span class="direction-badge ${directionClass}">${direction}</span></td>
         <td>
-          <span class="asset-cell">
-            <i class="asset-icon ${transfer.kind === 'trx' ? 'trx' : ''}">${escapeHtml(symbol.slice(0, 1))}</i>
+          <span class="asset-cell" title="${escapeHtml(`${originLabel(transfer)} · ${assetIdentifier(transfer)}`)}">
+            <i class="asset-icon ${transfer.kind === 'trx' ? 'trx' : transfer.kind === 'trc10' ? 'trc10' : ''}">${escapeHtml(symbol.slice(0, 1))}</i>
             <span class="asset-name">${escapeHtml(symbol)}</span>
+            ${transfer.internal ? '<small class="origin-tag">内部</small>' : transfer.kind === 'trc10' ? '<small class="origin-tag">TRC10</small>' : ''}
           </span>
         </td>
         <td class="amount-cell" title="${escapeHtml(rawTitle)}">
@@ -1433,7 +1493,7 @@ function graphSnapshot() {
   ));
   return {
     format: 'flowscope-graph-snapshot',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     network: state.network,
     source: {
@@ -1449,11 +1509,13 @@ function graphSnapshot() {
       assetFilter: state.filters.asset,
       scannedAddresses: state.trace.scannedAddresses,
       truncated: state.trace.truncated,
+      coverage: state.trace.coverage || state.overview?.coverage || null,
       note: state.trace.note,
     } : {
       direction: 'tx',
       depth: 1,
-      note: '仅包含该笔交易内直接识别出的资产转移。',
+      coverage: state.tx?.coverage || null,
+      note: '包含该笔交易的 TRX/TRC10 直接转账、TRC20 事件及节点回执已返回的内部转账。',
     },
     nodes: graph.nodes || [],
     edges: graph.edges || [],
@@ -1486,7 +1548,7 @@ function reportTransferRows(transfers) {
     const from = transfer.source || transfer.from;
     const to = transfer.target || transfer.to;
     const date = dateParts(transfer.timestamp);
-    const asset = transfer.symbol || (transfer.kind === 'trx' ? 'TRX' : 'TRC20');
+    const asset = assetSymbol(transfer);
     const hash = transfer.txHash || '';
     const marker = amountMarkerFor(transfer);
     const markerCell = marker
@@ -1496,10 +1558,10 @@ function reportTransferRows(transfers) {
       <tr>
         <td>${index + 1}</td>
         <td>${escapeHtml(date?.full || '未知')}</td>
-        <td><strong>${escapeHtml(formatAmount(transfer.value, transfer.decimals))}</strong> ${escapeHtml(asset)}</td>
+        <td><strong>${escapeHtml(formatAmount(transfer.value, transfer.decimals))}</strong> ${escapeHtml(asset)}<br><small>${escapeHtml(originLabel(transfer))}</small></td>
         <td><a href="${addressUrl(from)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(from)}">${escapeHtml(shortAddress(from))}</a><br>→ <a href="${addressUrl(to)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(to)}">${escapeHtml(shortAddress(to))}</a></td>
         <td><a href="${txUrl(hash)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(hash)}">${escapeHtml(shortHash(hash))} ↗</a></td>
-        <td>${escapeHtml(transfer.contract || 'TRX')}</td>
+        <td>${escapeHtml(assetIdentifier(transfer))}</td>
         <td>${markerCell}</td>
       </tr>
     `;
@@ -1517,6 +1579,11 @@ function buildReportHtml(snapshot) {
     ...(state.trace?.warnings || []),
   ].filter(Boolean);
   const paths = pathAnalysis?.paths || [];
+  const coverageDetail = scan.coverage?.historyLimitedAddresses
+    ? `${scan.coverage.historyLimitedAddresses} 个已扫描地址仍有更早历史未载入。`
+    : scan.coverage?.historyLimited
+      ? '地址流水已达到本次页数上限，仍有更早记录未载入。'
+      : '';
 
   const pathSection = pathAnalysis ? `
     <section>
@@ -1605,7 +1672,7 @@ function buildReportHtml(snapshot) {
     <div><span>扫描覆盖</span><strong>${scan.scannedAddresses ?? '单笔交易'}${scan.truncated ? ' · 已达上限，部分分支未展开' : ''}</strong></div>
   </div>
 
-  <p><b>覆盖说明：</b>${escapeHtml(scan.note || '仅使用本次接口返回的链上记录。')}</p>
+  <p><b>覆盖说明：</b>${escapeHtml(scan.note || '仅使用本次接口返回的链上记录。')}${coverageDetail ? ` <b>${escapeHtml(coverageDetail)}</b>` : ''}</p>
   ${warnings.length ? `<div class="notice"><b>数据警告：</b><br>${warnings.map((warning) => escapeHtml(warning)).join('<br>')}</div>` : ''}
 
   ${pathSection}
@@ -1623,7 +1690,7 @@ function buildReportHtml(snapshot) {
 
   <div class="disclaimer">
     <b>分析边界与免责声明</b><br>
-    本报告仅整理本次扫描所获得的 TRX / TRC20 转账记录，不包含完整历史、所有合约内部调用、跨链桥及交易所内部账本。
+    本报告仅整理本次扫描所获得的 TRX / TRC10 / TRC20 及节点已返回的内部转账记录，不包含完整历史、所有合约内部调用、跨链桥及交易所内部账本。
     “未找到路径”不等于链上不存在路径；“路径可达”也不代表该路径上的所有地址由同一主体控制，或目标地址是最终受益人。
     本报告不识别地址背后的现实身份，不构成法律、审计或投资结论。请以链上原始交易和区块浏览器数据为准。<br>
     “本地标记”是使用者保存在本机浏览器中的备注和自定义标签，未写入区块链，也不是官方风险认定；清除浏览器数据可能导致标记丢失。
@@ -1652,7 +1719,7 @@ function exportCsv() {
   }
 
   const headers = [
-    '时间', '交易哈希', '方向', '资产类型', '合约地址', '资产符号',
+    '时间', '交易哈希', '方向', '资产类型', '合约地址', 'TRC10 ID', '记录来源', '资产符号',
     '数量（格式化）', '数量（原始值）', '精度', '发送方', '接收方', '区块', '状态', '网络',
     '本地标签', '本地备注',
   ];
@@ -1663,9 +1730,11 @@ function exportCsv() {
       dateParts(transfer.timestamp)?.full || '',
       transfer.txHash,
       transfer.direction || 'neutral',
-      transfer.kind,
+      transfer.kind || transfer.asset || '',
       transfer.contract || '',
-      transfer.symbol || '',
+      transfer.assetId || '',
+      originLabel(transfer),
+      assetSymbol(transfer),
       amount,
       transfer.value,
       transfer.decimals ?? '',
