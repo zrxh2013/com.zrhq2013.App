@@ -58,6 +58,16 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS gh_watches (
+                chat_id  INTEGER NOT NULL,
+                repo     TEXT NOT NULL,
+                last_key TEXT NOT NULL,
+                PRIMARY KEY (chat_id, repo)
+            )
+            """
+        )
 
 
 def add_reminder(chat_id: int, text: str, run_at: datetime) -> int:
@@ -190,3 +200,48 @@ def all_digest_prefs() -> list[tuple[int, list[str]]]:
     with _connect() as conn:
         rows = conn.execute("SELECT chat_id, cities FROM digest_prefs").fetchall()
     return [(row["chat_id"], json.loads(row["cities"])) for row in rows]
+
+
+# ---- GitHub 仓库动态订阅 ----
+
+
+def add_gh_watch(chat_id: int, repo: str, last_key: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO gh_watches (chat_id, repo, last_key) VALUES (?, ?, ?)
+            ON CONFLICT(chat_id, repo) DO UPDATE SET last_key = excluded.last_key
+            """,
+            (chat_id, repo, last_key),
+        )
+
+
+def remove_gh_watch(chat_id: int, repo: str) -> bool:
+    with _connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM gh_watches WHERE chat_id = ? AND repo = ?", (chat_id, repo)
+        )
+        return cur.rowcount > 0
+
+
+def list_gh_watches(chat_id: int) -> list[sqlite3.Row]:
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT repo, last_key FROM gh_watches WHERE chat_id = ? ORDER BY repo",
+            (chat_id,),
+        ).fetchall()
+
+
+def all_gh_watches() -> list[sqlite3.Row]:
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT chat_id, repo, last_key FROM gh_watches ORDER BY repo"
+        ).fetchall()
+
+
+def update_gh_watch_last_key(chat_id: int, repo: str, last_key: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE gh_watches SET last_key = ? WHERE chat_id = ? AND repo = ?",
+            (last_key, chat_id, repo),
+        )

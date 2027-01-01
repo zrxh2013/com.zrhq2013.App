@@ -34,6 +34,15 @@ HELP_TEXT = """<b>命令列表</b>
 在任意聊天输入 @机器人用户名 关键词，
 可快捷发送模板消息（需 BotFather /setinline 开通）
 
+🐙 GitHub
+/gh repo owner/name - 仓库摘要（star/fork/最新 Release）
+/gh issues owner/name - 最近的 open issue
+/ghnew owner/name 标题 | 正文 - 创建 issue（需配置 GITHUB_*）
+/ghwatch owner/name - 订阅仓库动态推送（新 Release/新提交）
+/ghunwatch owner/name - 退订推送
+/ghlist - 查看本会话订阅列表
+未配置 GITHUB_* 时查询限流 60 次/小时，配置后 5000 次/小时
+
 📝 FSM 表单
 /form - 多步填写姓名和年龄
 

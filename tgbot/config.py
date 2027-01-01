@@ -28,3 +28,11 @@ LLM_SYSTEM_PROMPT = os.getenv(
 # 每日 AI 早报推送时间（默认 08:30，Asia/Shanghai）
 DIGEST_HOUR = int(os.getenv("DIGEST_HOUR", "8"))
 DIGEST_MINUTE = int(os.getenv("DIGEST_MINUTE", "30"))
+
+# ---- GitHub 集成（/gh /ghnew /ghwatch）----
+# 写操作（如创建 issue）必须配置；配置后查询也会自动携带鉴权
+# （未鉴权 60 次/小时，鉴权后 5000 次/小时）
+GITHUB_USER = os.getenv("GITHUB_USER", "")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+# 仓库动态轮询间隔（分钟）
+GH_WATCH_INTERVAL_MINUTES = int(os.getenv("GH_WATCH_INTERVAL_MINUTES", "15"))

@@ -91,3 +91,34 @@ def test_tool_log_fields_truncated(tmp_path, monkeypatch):
     assert len(row["arguments"]) == 500
     assert len(row["result"]) == 500
 
+
+def test_gh_watches_roundtrip(tmp_path, monkeypatch):
+    _init(tmp_path, monkeypatch)
+    assert database.list_gh_watches(1) == []
+    assert database.all_gh_watches() == []
+
+    database.add_gh_watch(1, "a/b", "release:v1")
+    database.add_gh_watch(1, "c/d", "commit:abc")
+    database.add_gh_watch(2, "a/b", "release:v1")
+
+    assert [r["repo"] for r in database.list_gh_watches(1)] == ["a/b", "c/d"]
+    assert len(database.all_gh_watches()) == 3
+
+    # upsert：同 chat 同 repo 重复订阅覆盖 last_key
+    database.add_gh_watch(1, "a/b", "release:v2")
+    rows = database.list_gh_watches(1)
+    assert len(rows) == 2
+    assert [r["last_key"] for r in rows if r["repo"] == "a/b"] == ["release:v2"]
+
+    # 轮询后更新基线
+    database.update_gh_watch_last_key(1, "c/d", "commit:def")
+    assert [r["last_key"] for r in database.list_gh_watches(1) if r["repo"] == "c/d"] == [
+        "commit:def"
+    ]
+
+    # 退订
+    assert database.remove_gh_watch(1, "a/b") is True
+    assert database.remove_gh_watch(1, "a/b") is False
+    assert [r["repo"] for r in database.list_gh_watches(1)] == ["c/d"]
+    assert len(database.all_gh_watches()) == 2
+
