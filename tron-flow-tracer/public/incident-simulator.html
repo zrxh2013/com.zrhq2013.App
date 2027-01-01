@@ -96,6 +96,28 @@
     .checklist { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
     .checklist li { display: flex; align-items: flex-start; gap: 11px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); background: rgba(255, 255, 255, 0.018); font-size: 11px; line-height: 1.65; }
     .checklist li::before { content: "□"; flex: 0 0 auto; color: var(--warning); font-family: var(--mono); }
+    .trace-panel, .materials-panel { padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: rgba(3, 9, 5, 0.28); }
+    .trace-panel + .materials-panel { margin-top: 12px; }
+    .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 12px; color: var(--soft); font-size: 11px; font-weight: 600; }
+    .panel-heading span { color: var(--muted); font-family: var(--mono); font-size: 9px; font-weight: 400; }
+    .trace-graph { display: grid; gap: 0; }
+    .trace-node { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 11px; padding-bottom: 15px; }
+    .trace-node:last-child { padding-bottom: 0; }
+    .trace-node:not(:last-child)::after { content: ""; position: absolute; top: 27px; bottom: 0; left: 13px; width: 1px; background: var(--line-strong); }
+    .trace-dot { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--muted); background: #111813; font-family: var(--mono); font-size: 9px; }
+    .trace-node.is-risk .trace-dot { border-color: rgba(255, 155, 134, 0.45); color: var(--danger); background: var(--danger-soft); }
+    .trace-node.is-hypothesis .trace-dot { border-color: rgba(242, 205, 125, 0.45); color: var(--warning); background: var(--warning-soft); }
+    .trace-copy strong { display: block; color: var(--soft); font-size: 11px; font-weight: 600; }
+    .trace-copy small { display: block; margin-top: 4px; color: var(--muted); font-family: var(--mono); font-size: 9px; line-height: 1.55; overflow-wrap: anywhere; }
+    .trace-copy em { display: block; margin-top: 4px; color: #718077; font-size: 9px; font-style: normal; line-height: 1.55; }
+    .trace-amount { color: var(--soft); font-family: var(--mono); font-size: 10px; white-space: nowrap; }
+    .trace-node.is-hypothesis .trace-amount { color: var(--warning); }
+    .trace-disclaimer { margin: 12px 0 0; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9px; line-height: 1.7; }
+    .material-list { display: grid; gap: 8px; }
+    .material-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--soft); background: rgba(255,255,255,0.018); cursor: pointer; font-size: 10px; line-height: 1.65; }
+    .material-item:hover { border-color: var(--line-strong); }
+    .material-item input { flex: 0 0 auto; width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--accent); cursor: pointer; }
+    .material-item input:checked + span { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(138,153,144,0.45); }
     .findings { display: grid; gap: 10px; }
     .finding { display: grid; grid-template-columns: 92px 1fr; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 11px; font-size: 11px; line-height: 1.7; }
     .finding span { color: var(--muted); }
@@ -117,6 +139,7 @@
     .primary, .secondary { min-height: 43px; padding: 0 18px; border-radius: 10px; cursor: pointer; font-size: 12px; font-weight: 600; }
     .primary { border: 1px solid var(--accent); color: #062018; background: var(--accent); }
     .primary:hover { background: #7bf0cd; }
+    .primary:disabled { border-color: var(--line); color: #68766d; background: rgba(255,255,255,0.045); cursor: not-allowed; }
     .secondary { border: 1px solid var(--line-strong); color: var(--soft); background: transparent; }
     .secondary:hover { border-color: var(--muted); }
     .action-note { margin-left: auto; color: var(--muted); font-size: 9px; text-align: right; }
@@ -239,6 +262,8 @@
             <div class="balance-row is-safe"><span>新钱包 USDT</span><strong id="newUsdtValue">0<small>USDT</small></strong></div>
             <div class="balance-row is-risk"><span>模拟已转出 / 未找回</span><strong id="lostValue">3,200<small>USDT</small></strong></div>
             <div class="balance-row" id="allowanceRow"><span>可疑授权</span><strong id="allowanceValue">1 项</strong></div>
+            <div class="balance-row"><span>模拟追踪进度</span><strong id="traceValue">0 / 3 跳</strong></div>
+            <div class="balance-row"><span>材料核对</span><strong id="materialsValue">0 / 4</strong></div>
           </div>
           <p class="local-note" id="riskNote">演示重点：区分“阻止后续损失”和“追回已转资产”。</p>
           <div class="event-log">
@@ -264,6 +289,20 @@
         label: '钓鱼后原因不明', oldUsdt: 800, lost: 3200, approvals: 1, keyExposed: true,
       },
     };
+
+    const traceNodes = [
+      { title: '受损钱包', address: 'SIMULATED-OLD-WALLET', detail: '模拟转出 3,200 USDT', amount: '3,200', kind: 'risk' },
+      { title: '第一跳 · 可疑收款地址', address: 'SIMULATED-RECEIVER-A', detail: '模拟收到后拆分资金；交易哈希未生成', amount: '3,200' },
+      { title: '第二跳 · 分散中转', address: 'SIMULATED-ROUTER-B', detail: '仅展开其中 2,000 USDT 路径；另一分支未展开', amount: '2,000' },
+      { title: '第三跳 · 待核实的平台入口', address: 'SIMULATED-DEPOSIT-C', detail: '“平台入口”是待核实标签，不是真实身份或冻结依据', amount: '2,000', kind: 'hypothesis' },
+    ];
+
+    const materialDefinitions = [
+      '原始交易哈希、时间、资产名称、数量及收发地址；真实证据应来自浏览器导出或原始回执。',
+      '钓鱼网址、聊天记录、对方收款账户和诱导操作记录；保留原始文件，不只保留裁切截图。',
+      '资金流向记录，并明确区分“链上已确认转账”和“平台 / 身份推测标签”。',
+      '官方平台申诉或报案所需材料清单；只通过官方渠道提交，不向陌生追回客服付费。',
+    ];
 
     let scenarioKey = 'approval';
     let state = null;
@@ -299,6 +338,8 @@
         newWalletReady: false,
         migrated: false,
         migrationSkipped: false,
+        traceHops: 0,
+        materials: materialDefinitions.map(() => false),
       };
       events = [];
       addEvent(`已载入“${base.label}”模拟事件；未连接钱包`);
