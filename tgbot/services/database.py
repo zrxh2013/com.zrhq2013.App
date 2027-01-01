@@ -35,6 +35,20 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tool_logs (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id    INTEGER NOT NULL,
+                user_id    INTEGER NOT NULL,
+                tool       TEXT NOT NULL,
+                arguments  TEXT NOT NULL,
+                result     TEXT NOT NULL,
+                success    INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
 
 
 def add_reminder(chat_id: int, text: str, run_at: datetime) -> int:
@@ -94,3 +108,43 @@ def clear_history(chat_id: int, user_id: int) -> None:
             "DELETE FROM chat_history WHERE chat_id = ? AND user_id = ?",
             (chat_id, user_id),
         )
+
+
+# ---- AI 工具调用审计 ----
+
+
+def log_tool_call(
+    chat_id: int,
+    user_id: int,
+    tool: str,
+    arguments: str,
+    result: str,
+    success: bool,
+) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO tool_logs (chat_id, user_id, tool, arguments, result, success, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                chat_id,
+                user_id,
+                tool,
+                arguments[:500],
+                result[:500],
+                int(success),
+                datetime.now().astimezone().isoformat(timespec="seconds"),
+            ),
+        )
+
+
+def tool_stats() -> list[sqlite3.Row]:
+    """按工具聚合：调用总数与成功数，按调用量降序。"""
+    with _connect() as conn:
+        return conn.execute(
+            """
+            SELECT tool, COUNT(*) AS total, SUM(success) AS ok
+            FROM tool_logs GROUP BY tool ORDER BY total DESC
+            """
+        ).fetchall()

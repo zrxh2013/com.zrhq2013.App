@@ -1,4 +1,4 @@
-from handlers.ai import MAX_HISTORY, REPLY_LIMIT, split_reply
+from handlers.ai import MAX_HISTORY, REPLY_LIMIT, format_history, split_reply
 
 
 def test_split_reply_cases():
@@ -12,3 +12,13 @@ def test_split_reply_cases():
 def test_constants_reasonable():
     assert 0 < MAX_HISTORY <= 50
     assert REPLY_LIMIT < 4096
+
+
+def test_format_history():
+    msgs = [
+        {"role": "user", "content": "在吗"},
+        {"role": "assistant", "content": "在的"},
+        {"role": "tool", "content": "raw"},
+    ]
+    assert format_history(msgs) == "[用户] 在吗\n\n[助手] 在的\n\n[tool] raw"
+    assert format_history([]) == ""

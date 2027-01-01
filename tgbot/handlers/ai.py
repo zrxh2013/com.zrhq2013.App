@@ -1,10 +1,11 @@
+import json
 import time
 
 from aiogram import F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message
+from aiogram.types import BufferedInputFile, Message
 
 from config import LLM_SYSTEM_PROMPT
 from services import database
@@ -15,12 +16,21 @@ router = Router(name="ai")
 
 MAX_HISTORY = 20  # 连续对话保留最近 20 条消息（含问答双方）
 MAX_TOOL_ROUNDS = 3  # 防止模型无限连环调用工具
+EXPORT_LIMIT = 200  # /export 最多导出的消息条数
 REPLY_LIMIT = 4000  # 单条消息上限 4096，留出余量
 EDIT_INTERVAL = 2.0  # 流式输出编辑限频（秒）
+
+ROLE_NAMES = {"user": "用户", "assistant": "助手"}
 
 
 class AIChat(StatesGroup):
     active = State()
+
+
+def format_history(messages: list[dict]) -> str:
+    return "\n\n".join(
+        f"[{ROLE_NAMES.get(m['role'], m['role'])}] {m['content']}" for m in messages
+    )
 
 
 class StreamEditor:
@@ -82,6 +92,18 @@ async def _ask(message: Message, chat_id: int, user_id: int, question: str, reme
             messages.append(reply)
             for call in reply["tool_calls"]:
                 result = await execute_tool(call)
+                try:
+                    payload = json.loads(result)
+                except json.JSONDecodeError:
+                    payload = {}
+                database.log_tool_call(
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    tool=call["function"].get("name", "?"),
+                    arguments=call["function"].get("arguments") or "{}",
+                    result=result,
+                    success="error" not in payload,
+                )
                 messages.append(
                     {"role": "tool", "tool_call_id": call["id"], "content": result}
                 )
@@ -136,3 +158,19 @@ async def cmd_ask(message: Message) -> None:
         await message.answer("用法：/ask 你的问题，如 /ask 京都明天适合穿什么")
         return
     await _ask(message, message.chat.id, message.from_user.id, question, remember=False)
+
+
+@router.message(Command("export"), StateFilter(None))
+async def cmd_export(message: Message) -> None:
+    """导出自己最近的 AI 对话记录（/chat 模式产生的内容）为 txt 文件。"""
+    messages = database.get_history_messages(
+        message.chat.id, message.from_user.id, EXPORT_LIMIT
+    )
+    if not messages:
+        await message.answer("还没有可导出的对话记录。用 /chat 开始一次对话。")
+        return
+    content = format_history(messages)
+    await message.answer_document(
+        BufferedInputFile(content.encode("utf-8"), filename="chat_history.txt"),
+        caption=f"共 {len(messages)} 条消息",
+    )

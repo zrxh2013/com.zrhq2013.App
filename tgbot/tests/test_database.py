@@ -43,3 +43,31 @@ def test_history_roundtrip_and_window(tmp_path, monkeypatch):
 
     database.clear_history(7, 8)
     assert database.get_history_messages(7, 8, 20) == []
+
+
+def test_tool_logs_and_stats(tmp_path, monkeypatch):
+    _init(tmp_path, monkeypatch)
+    assert database.tool_stats() == []
+
+    database.log_tool_call(1, 2, "get_weather", '{"city": "北京"}', '{"weather": "晴"}', True)
+    database.log_tool_call(1, 2, "get_weather", '{"city": "上海"}', '{"error": "boom"}', False)
+    database.log_tool_call(3, 4, "get_exchange_rate", "{}", '{"rate": "1 USD = 7 CNY"}', True)
+
+    stats = {row["tool"]: (row["ok"], row["total"]) for row in database.tool_stats()}
+    assert stats == {"get_weather": (1, 2), "get_exchange_rate": (1, 1)}
+    # 按调用量降序
+    rows = database.tool_stats()
+    assert rows[0]["tool"] == "get_weather"
+
+
+def test_tool_log_fields_truncated(tmp_path, monkeypatch):
+    _init(tmp_path, monkeypatch)
+    long_text = "x" * 2000
+    database.log_tool_call(1, 2, "get_weather", long_text, long_text, True)
+    from services.database import _connect
+
+    with _connect() as conn:
+        row = conn.execute("SELECT arguments, result FROM tool_logs").fetchone()
+    assert len(row["arguments"]) == 500
+    assert len(row["result"]) == 500
+

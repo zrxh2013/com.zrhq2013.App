@@ -21,6 +21,7 @@ HELP_TEXT = """<b>命令列表</b>
 /ask 问题 - 单次提问，支持流式输出，如 /ask 解释什么是熵
 /chat - 连续对话：上下文持久化，可让我查天气/汇率
 /chat_end - 退出对话模式并清空上下文
+/export - 导出最近的 AI 对话记录为 txt 文件
 
 🧰 实用工具
 /id - 查看当前 chat / 用户 id
@@ -44,6 +45,7 @@ HELP_TEXT = """<b>命令列表</b>
 /subscribe - 订阅每日 09:00 推送
 /unsubscribe - 退订推送
 /broadcast 内容 - 推送给所有订阅者（仅管理员）
+/toolstats - AI 工具调用统计（仅管理员）
 
 🛡 群管（需机器人有管理员权限，回复目标消息使用）
 /ban - 封禁成员

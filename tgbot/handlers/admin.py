@@ -7,6 +7,7 @@ from aiogram.filters import BaseFilter, Command
 from aiogram.types import ChatPermissions, Message
 
 from config import ADMIN_IDS
+from services import database
 from services.storage import all_subscribers
 
 router = Router(name="admin")
@@ -40,6 +41,21 @@ async def cmd_broadcast(message: Message) -> None:
 
 @router.message(Command("broadcast"))
 async def cmd_broadcast_denied(message: Message) -> None:
+    await message.answer("该命令仅管理员可用。请先在 .env 配置 ADMIN_IDS。")
+
+
+@router.message(Command("toolstats"), IsAdmin())
+async def cmd_toolstats(message: Message) -> None:
+    rows = database.tool_stats()
+    if not rows:
+        await message.answer("还没有 AI 工具调用记录。")
+        return
+    lines = [f"{row['tool']}: 成功 {row['ok'] or 0}/{row['total']}" for row in rows]
+    await message.answer("🔧 AI 工具调用统计：\n" + "\n".join(lines))
+
+
+@router.message(Command("toolstats"))
+async def cmd_toolstats_denied(message: Message) -> None:
     await message.answer("该命令仅管理员可用。请先在 .env 配置 ADMIN_IDS。")
 
 
