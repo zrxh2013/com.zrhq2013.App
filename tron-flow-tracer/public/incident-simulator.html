@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="明确标注为模拟的 TRON 授权、钓鱼与私钥泄露应急处置演示；不连接钱包、不收集私钥、不广播交易，也不能找回已转出资产。">
+  <title>FlowScope · 授权 / 钓鱼 / 私钥泄露处置模拟</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1110;
+      --panel: rgba(24, 30, 27, 0.86);
+      --line: rgba(190, 205, 196, 0.15);
+      --line-strong: rgba(190, 205, 196, 0.28);
+      --text: #f1f5f2;
+      --soft: #c8d4cc;
+      --muted: #8a9990;
+      --accent: #56e3b8;
+      --accent-soft: rgba(86, 227, 184, 0.1);
+      --danger: #ff9b86;
+      --danger-soft: rgba(255, 155, 134, 0.08);
+      --warning: #f2cd7d;
+      --warning-soft: rgba(242, 205, 125, 0.08);
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 10% -10%, rgba(157, 72, 48, 0.17), transparent 34rem),
+        radial-gradient(circle at 95% 12%, rgba(32, 125, 97, 0.11), transparent 28rem),
+        var(--bg);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    a { color: inherit; }
+    .shell { width: min(1240px, calc(100% - 48px)); margin: 0 auto; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 76px; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+    .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(86, 227, 184, 0.35); border-radius: 10px; color: var(--accent); background: var(--accent-soft); font-family: var(--mono); font-weight: 700; }
+    .brand strong { display: block; font-size: 14px; letter-spacing: -0.02em; }
+    .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; letter-spacing: 0.13em; }
+    .top-actions { display: flex; align-items: center; gap: 16px; }
+    .sim-badge { padding: 6px 10px; border: 1px solid rgba(242, 205, 125, 0.28); border-radius: 999px; color: var(--warning); background: var(--warning-soft); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; }
+    .quiet-link { color: var(--muted); font-size: 11px; text-decoration: none; }
+    .quiet-link:hover { color: var(--accent); }
+    main { padding: 42px 0 34px; }
+    .eyebrow { margin: 0 0 12px; color: var(--danger); font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.16; letter-spacing: -0.045em; }
+    .intro { max-width: 820px; margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+    .notice { display: flex; align-items: flex-start; gap: 12px; margin: 24px 0 20px; padding: 14px 17px; border: 1px solid rgba(255, 155, 134, 0.23); border-radius: 12px; color: var(--danger); background: var(--danger-soft); font-size: 11px; line-height: 1.75; }
+    .notice strong { flex: 0 0 auto; font-size: 10px; letter-spacing: 0.08em; }
+    .scenario-bar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+    .scenario-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .scenario-tab { min-height: 38px; padding: 0 15px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: rgba(255, 255, 255, 0.018); cursor: pointer; font-size: 11px; transition: 160ms ease; }
+    .scenario-tab:hover { border-color: var(--line-strong); color: var(--soft); }
+    .scenario-tab[aria-pressed="true"] { border-color: rgba(255, 155, 134, 0.42); color: var(--danger); background: var(--danger-soft); }
+    .auto-button { min-height: 38px; padding: 0 15px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--soft); background: transparent; cursor: pointer; font-size: 11px; white-space: nowrap; }
+    .auto-button:hover, .auto-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    .progress { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin: 0 0 18px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: rgba(12, 17, 14, 0.62); list-style: none; }
+    .progress-step { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .progress-step:not(:last-child)::after { content: ""; position: absolute; z-index: 0; top: 15px; left: 34px; right: 10px; height: 1px; background: var(--line); }
+    .step-index { position: relative; z-index: 1; display: grid; place-items: center; flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--muted); background: #101612; font-family: var(--mono); font-size: 10px; }
+    .step-copy { position: relative; z-index: 1; min-width: 0; padding-right: 8px; background: #101612; }
+    .step-copy strong { display: block; color: var(--muted); font-size: 11px; font-weight: 500; }
+    .step-copy small { display: block; margin-top: 3px; color: #66766c; font-size: 9px; }
+    .progress-step.is-current .step-index { border-color: var(--danger); color: #2a0d07; background: var(--danger); }
+    .progress-step.is-current .step-copy strong { color: var(--danger); }
+    .progress-step.is-done .step-index { border-color: rgba(86, 227, 184, 0.4); color: var(--accent); background: var(--accent-soft); }
+    .progress-step.is-done .step-copy strong { color: var(--soft); }
+    .progress-step.is-done:not(:last-child)::after { background: rgba(86, 227, 184, 0.3); }
+    .progress-step.is-skipped .step-index { border-style: dashed; opacity: 0.55; }
+    .progress-step.is-skipped .step-copy { opacity: 0.58; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.75fr); gap: 18px; }
+    .stage-card, .account-card { border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(150deg, rgba(31, 39, 34, 0.9), rgba(11, 17, 13, 0.9)); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.16); }
+    .stage-card { display: flex; flex-direction: column; min-height: 510px; padding: 28px; }
+    .stage-kicker { color: var(--danger); font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; }
+    .stage-card h2 { margin: 10px 0 9px; font-size: 24px; letter-spacing: -0.03em; }
+    .stage-description { max-width: 680px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.85; }
+    .stage-visual { flex: 1; display: grid; align-content: center; min-height: 210px; padding: 24px 0; }
+    .status-panel { padding: 20px; border: 1px solid var(--line); border-radius: 13px; background: rgba(3, 9, 5, 0.3); }
+    .status-panel.danger { border-color: rgba(255, 155, 134, 0.23); background: var(--danger-soft); }
+    .status-panel.warning { border-color: rgba(242, 205, 125, 0.22); background: var(--warning-soft); }
+    .status-panel.success { border-color: rgba(86, 227, 184, 0.28); background: var(--accent-soft); }
+    .status-label { margin: 0 0 7px; color: var(--muted); font-size: 10px; }
+    .status-amount { margin: 0; font-family: var(--mono); font-size: clamp(30px, 4vw, 46px); font-weight: 600; letter-spacing: -0.05em; }
+    .status-amount small { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+    .status-meta { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.75; }
+    .checklist { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .checklist li { display: flex; align-items: flex-start; gap: 11px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); background: rgba(255, 255, 255, 0.018); font-size: 11px; line-height: 1.65; }
+    .checklist li::before { content: "□"; flex: 0 0 auto; color: var(--warning); font-family: var(--mono); }
+    .findings { display: grid; gap: 10px; }
+    .finding { display: grid; grid-template-columns: 92px 1fr; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 11px; font-size: 11px; line-height: 1.7; }
+    .finding span { color: var(--muted); }
+    .finding strong { color: var(--soft); font-weight: 500; }
+    .finding.is-risk { border-color: rgba(255, 155, 134, 0.22); background: var(--danger-soft); }
+    .finding.is-safe { border-color: rgba(86, 227, 184, 0.18); }
+    .wallet-preview { max-width: 520px; padding: 18px; border: 1px solid rgba(242, 205, 125, 0.24); border-radius: 14px; background: #151b17; }
+    .wallet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+    .wallet-head strong { font-size: 12px; }
+    .wallet-tag { color: var(--warning); font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; }
+    .wallet-action { margin: 15px 0 4px; color: var(--text); font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+    .wallet-row { display: flex; justify-content: space-between; gap: 20px; padding: 8px 0; color: var(--muted); font-size: 10px; }
+    .wallet-row strong { color: var(--soft); font-family: var(--mono); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+    .wallet-note { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--warning); font-size: 10px; line-height: 1.75; }
+    .text-button { padding: 0; border: 0; color: var(--accent); background: none; cursor: pointer; font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
+    .choice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 14px; }
+    .success-mark { display: grid; place-items: center; width: 58px; height: 58px; margin-bottom: 16px; border: 1px solid rgba(86, 227, 184, 0.4); border-radius: 50%; color: var(--accent); background: var(--accent-soft); font-size: 26px; }
+    .stage-actions { display: flex; align-items: center; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .primary, .secondary { min-height: 43px; padding: 0 18px; border-radius: 10px; cursor: pointer; font-size: 12px; font-weight: 600; }
+    .primary { border: 1px solid var(--accent); color: #062018; background: var(--accent); }
+    .primary:hover { background: #7bf0cd; }
+    .secondary { border: 1px solid var(--line-strong); color: var(--soft); background: transparent; }
+    .secondary:hover { border-color: var(--muted); }
+    .action-note { margin-left: auto; color: var(--muted); font-size: 9px; text-align: right; }
+    .account-card { padding: 24px; }
+    .account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .account-head h2 { margin: 0; font-size: 14px; }
+    .account-head span { color: var(--warning); font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; }
+    .sim-address { margin: 10px 0 20px; color: var(--muted); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
+    .balance-list { display: grid; gap: 2px; }
+    .balance-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid rgba(190, 205, 196, 0.09); }
+    .balance-row span { color: var(--muted); font-size: 11px; }
+    .balance-row strong { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+    .balance-row strong small { margin-left: 4px; color: var(--muted); font-size: 8px; }
+    .balance-row.is-risk strong { color: var(--danger); }
+    .balance-row.is-safe strong { color: var(--accent); }
+    .local-note { margin: 18px 0 0; padding: 12px; border-radius: 10px; background: rgba(255,255,255,0.025); color: var(--muted); font-size: 10px; line-height: 1.7; }
+    .event-log { margin-top: 22px; }
+    .event-log h3 { margin: 0 0 10px; color: var(--soft); font-size: 11px; font-weight: 600; }
+    .event-log ol { display: grid; gap: 10px; max-height: 220px; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
+    .event-log li { position: relative; padding-left: 15px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .event-log li::before { content: ""; position: absolute; top: 6px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
+    .event-log li:first-child { color: var(--soft); }
+    .event-log li:first-child::before { background: var(--accent); }
+    .event-time { display: block; color: #66766c; font-family: var(--mono); font-size: 8px; }
+    .footnote { margin: 20px 0 0; color: var(--muted); font-size: 10px; line-height: 1.85; }
+    .footnote a { color: var(--soft); }
+    @media (max-width: 1050px) {
+      .progress { grid-template-columns: repeat(3, 1fr); gap: 18px 10px; }
+      .progress-step:not(:last-child)::after { display: none; }
+    }
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+      .stage-card { min-height: 470px; }
+      .account-card { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+      .account-head, .sim-address, .local-note { grid-column: 1; }
+      .balance-list { grid-column: 1; }
+      .event-log { grid-column: 2; grid-row: 1 / span 5; margin-top: 0; }
+    }
+    @media (max-width: 680px) {
+      .shell { width: min(100% - 28px, 1240px); }
+      .topbar { min-height: 66px; }
+      .quiet-link { display: none; }
+      main { padding-top: 30px; }
+      .scenario-bar { align-items: stretch; flex-direction: column; }
+      .scenario-tabs { display: grid; grid-template-columns: 1fr; }
+      .progress { grid-template-columns: 1fr 1fr; padding: 16px; }
+      .stage-card { min-height: 0; padding: 21px; }
+      .stage-card h2 { font-size: 21px; }
+      .stage-visual { min-height: 190px; padding: 20px 0; }
+      .finding { grid-template-columns: 1fr; gap: 4px; }
+      .stage-actions { align-items: stretch; flex-direction: column; }
+      .action-note { margin-left: 0; text-align: left; }
+      .account-card { display: block; padding: 20px; }
+      .event-log { margin-top: 20px; }
+      .wallet-row { gap: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="返回 FlowScope">
+        <span class="brand-mark">F</span>
+        <span><strong>FlowScope</strong><small>INCIDENT RESPONSE LAB</small></span>
+      </a>
+      <div class="top-actions">
+        <a class="quiet-link" href="/recovery-simulator.html">官方质押解冻演示 ↗</a>
+        <span class="sim-badge">SIMULATION · 纯模拟</span>
+      </div>
+    </header>
+
+    <main>
+      <p class="eyebrow">PHISHING / APPROVAL / KEY EXPOSURE</p>
+      <h1>授权、钓鱼与密钥泄露<br>应急处置模拟</h1>
+      <p class="intro">演示“停止暴露 → 核查损失 → 阻断后续风险 → 保护剩余资产 → 追踪固证”的处置顺序。这里没有“一键召回”，撤销授权和迁移资产都不等于找回已转出的资金。</p>
+      <div class="notice" role="note">
+        <strong>非真实交易</strong>
+        <span>本页不连接钱包、不读取你的地址、不收集私钥或助记词、不签名、不广播交易。所有地址、资产、授权和结果均为演示状态；真实操作需在安全设备上由资产所有者独立核对并确认。任何声称付费即可强制追回的人都可能是二次诈骗。</span>
+      </div>
+
+      <div class="scenario-bar">
+        <div class="scenario-tabs" role="group" aria-label="选择受损场景">
+          <button class="scenario-tab" type="button" data-scenario="approval" aria-pressed="true">① TRC20 可疑授权</button>
+          <button class="scenario-tab" type="button" data-scenario="key" aria-pressed="false">② 私钥 / 助记词泄露</button>
+          <button class="scenario-tab" type="button" data-scenario="unknown" aria-pressed="false">③ 钓鱼后原因不明</button>
+        </div>
+        <button class="auto-button" id="autoPlayBtn" type="button" aria-pressed="false">▶ 自动播放</button>
+      </div>
+
+      <ol class="progress" id="progressTrack" aria-label="应急处置流程进度">
+        <li class="progress-step" data-step="stop"><span class="step-index">01</span><span class="step-copy"><strong>停止暴露</strong><small>不再签署可疑请求</small></span></li>
+        <li class="progress-step" data-step="inspect"><span class="step-index">02</span><span class="step-copy"><strong>核查损失</strong><small>交易、授权与权限</small></span></li>
+        <li class="progress-step" data-step="block"><span class="step-index">03</span><span class="step-copy"><strong>阻断划扣</strong><small>撤销可疑授权</small></span></li>
+        <li class="progress-step" data-step="protect"><span class="step-index">04</span><span class="step-copy"><strong>保护余额</strong><small>安全新钱包</small></span></li>
+        <li class="progress-step" data-step="trace"><span class="step-index">05</span><span class="step-copy"><strong>追踪固证</strong><small>平台求助与报案</small></span></li>
+      </ol>
+
+      <div class="workspace">
+        <section class="stage-card" aria-live="polite">
+          <span class="stage-kicker" id="stageKicker">STEP 01 / TRIAGE</span>
+          <h2 id="stageTitle">载入模拟受损账户</h2>
+          <p class="stage-description" id="stageDescription"></p>
+          <div class="stage-visual" id="stageVisual"></div>
+          <div class="stage-actions">
+            <button class="primary" id="primaryAction" type="button">开始处置演练</button>
+            <button class="secondary" id="resetBtn" type="button">重置本场景</button>
+            <span class="action-note" id="actionNote">仅变更本页模拟状态</span>
+          </div>
+        </section>
+
+        <aside class="account-card" aria-label="模拟账户状态">
+          <div class="account-head"><h2>模拟受损账户</h2><span>NOT ON-CHAIN</span></div>
+          <p class="sim-address">SIMULATED-ADDRESS · 非真实 TRON 地址</p>
+          <div class="balance-list">
+            <div class="balance-row"><span>旧钱包 TRX（手续费）</span><strong id="trxValue">120<small>TRX</small></strong></div>
+            <div class="balance-row"><span>旧钱包剩余 USDT</span><strong id="oldUsdtValue">800<small>USDT</small></strong></div>
+            <div class="balance-row is-safe"><span>新钱包 USDT</span><strong id="newUsdtValue">0<small>USDT</small></strong></div>
+            <div class="balance-row is-risk"><span>模拟已转出 / 未找回</span><strong id="lostValue">3,200<small>USDT</small></strong></div>
+            <div class="balance-row" id="allowanceRow"><span>可疑授权</span><strong id="allowanceValue">1 项</strong></div>
+          </div>
+          <p class="local-note" id="riskNote">演示重点：区分“阻止后续损失”和“追回已转资产”。</p>
+          <div class="event-log">
+            <h3>本地演示日志</h3>
+            <ol id="eventLog"></ol>
+          </div>
+        </aside>
+      </div>
+
+      <p class="footnote">真实环境请以官方钱包、TRON 区块浏览器和交易回执为准。私钥泄露后，单纯撤销代币授权或修改登录密码不能让旧私钥重新变得安全；账户权限是否被修改、剩余资产能否及时迁移，也需要逐项核查。FlowScope 可辅助只读追踪地址和交易，但不能冻结链上资产、代表交易所处理申诉或保证追回。如涉及诈骗，请尽快联系收款平台并向当地公安机关报案。</p>
+    </main>
+  </div>
+
+  <script>
+    const scenarios = {
+      approval: {
+        label: 'TRC20 可疑授权', oldUsdt: 800, lost: 3200, approvals: 1, keyExposed: false,
+      },
+      key: {
+        label: '私钥 / 助记词泄露', oldUsdt: 800, lost: 3200, approvals: 0, keyExposed: true,
+      },
+      unknown: {
+        label: '钓鱼后原因不明', oldUsdt: 800, lost: 3200, approvals: 1, keyExposed: true,
+      },
+    };
+
+    let scenarioKey = 'approval';
+    let state = null;
+    let events = [];
+    let auto = false;
+    let autoTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+    const number = (value) => new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 }).format(value || 0);
+    const timeNow = () => new Intl.DateTimeFormat('zh-CN', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    }).format(new Date());
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[char]);
+
+    function addEvent(message) {
+      events.unshift({ message, time: timeNow() });
+      events = events.slice(0, 10);
+    }
+
+    function resetScenario(key = scenarioKey) {
+      stopAuto();
+      scenarioKey = key;
+      const base = scenarios[key];
+      state = {
+        ...base,
+        trx: 120,
+        newUsdt: 0,
+        stage: 'review',
+        isolated: false,
+        revoked: false,
+        newWalletReady: false,
+        migrated: false,
+        migrationSkipped: false,
+      };
+      events = [];
+      addEvent(`已载入“${base.label}”模拟事件；未连接钱包`);
+      document.querySelectorAll('[data-scenario]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.scenario === key));
+      });
+      render();
+    }
+
+    function setStage(stage, message) {
+      state.stage = stage;
+      if (message) addEvent(message);
+      render();
+    }
+
+    function confirmationPreview(action, rows, note) {
+      return `
+        <div class="wallet-preview">
+          <div class="wallet-head"><strong>模拟钱包确认</strong><span class="wallet-tag">NOT A REAL WALLET</span></div>
+          <p class="wallet-action">${escapeHtml(action)}</p>
+          ${rows.map(([label, value]) => `<div class="wallet-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}
+          <p class="wallet-note">${escapeHtml(note)}</p>
+        </div>
+      `;
+    }
+
+    function renderReview() {
+      return {
+        kicker: 'STEP 01 / TRIAGE',
+        title: '先分清：哪些损失已经发生，哪些风险仍在继续',
+        description: `模拟事件中已有 ${number(state.lost)} USDT 被转出，这部分不会因为撤销授权而自动返回。旧钱包仍有 ${number(state.oldUsdt)} USDT 和 ${number(state.trx)} TRX；下面先处理仍可能继续发生的风险。`,
+        visual: `<div class="status-panel danger"><p class="status-label">已转出且未找回（模拟）</p><p class="status-amount">${number(state.lost)}<small>USDT</small></p><p class="status-meta">链上转账通常不可撤销。本页不会生成虚假交易哈希、追回回执或“解冻成功”证明。</p></div>`,
+        button: '开始应急处置', note: '只读演练 · 不读取真实钱包',
+      };
+    }
+
+    function renderIsolate() {
+      return {
+        kicker: 'STEP 01 / STOP EXPOSURE',
+        title: '停止继续暴露，不要再签署可疑请求',
+        description: '先切断风险来源，再检查资产。不要在聊天、网页表单或所谓“安全验证”中输入私钥、助记词、钱包密码；也不要向承诺付费追回的人先付款。',
+        visual: `<ul class="checklist">
+          <li>断开可疑网站的钱包连接，不再签署陌生 Approve、Transfer 或权限修改请求。</li>
+          <li>改用已知官方入口和安全设备；如果当前设备可能中毒，先停止在该设备操作。</li>
+          <li>保留钓鱼网址、聊天记录、收款账户和交易哈希，但不要继续与对方共享屏幕或验证码。</li>
+          <li>如私钥或助记词曾暴露，默认旧密钥已失守；不要只修改钱包登录密码。</li>
+        </ul>`,
+        button: '我已停止可疑操作（模拟）', note: '此处只记录演练进度',
+      };
+    }
+
+    function renderInspect() {
+      const isKey = scenarioKey === 'key';
+      const isUnknown = scenarioKey === 'unknown';
+      const approvalText = isKey
+        ? '本模拟未设置可疑代币授权。即使撤销所有 Approve，也无法让已经泄露的私钥重新保密。'
+        : isUnknown
+          ? '发现 1 项可疑授权，同时不能排除私钥泄露。演练将按“撤销授权 + 准备新钱包”的高风险路径处理。'
+          : '发现 1 项可疑 TRC20 授权，模拟额度为不限额。撤销授权只能阻止后续 TransferFrom 划扣，不能撤回此前已经转走的资产。';
+      return {
+        kicker: 'STEP 02 / INSPECT',
+        title: '核查交易、TRC20 授权与账户权限',
+        description: '在真实环境中，应逐笔核对近期 TRX、TRC10、TRC20 和内部转账，并检查代币授权及账户权限。区块浏览器中的“授权检测”结果也需要与具体合约和交易核对。',
+        visual: `<div class="findings">
+          <div class="finding is-risk"><span>已发生转账</span><strong>${number(state.lost)} USDT 已转出（模拟）· 撤销授权无法撤回该笔交易</strong></div>
+          <div class="finding ${isKey ? 'is-safe' : 'is-risk'}"><span>授权检查</span><strong>${escapeHtml(approvalText)}</strong></div>
+          <div class="finding"><span>账户权限</span><strong>还需检查是否存在陌生owner/active权限、多签或代理配置；无法控制账户时不要反复签署交易。</strong></div>
+        </div>`,
+        button: isKey ? '私钥已暴露：建立新钱包' : '下一步：撤销可疑授权', note: '模拟检查结果 · 不是真实风险认定',
+      };
+    }
+
+    function renderRevoke() {
+      return {
+        kicker: 'STEP 03 / REVOKE APPROVAL',
+        title: '模拟把可疑授权额度改为 0',
+        description: '真实操作中，撤销授权通常是向对应 TRC20 合约发送 approve(spender, 0)，需要所有者签名并消耗资源。若私钥也已泄露，撤销授权并不能阻止攻击者直接转移资产。',
+        visual: confirmationPreview(
+          'TRC20 Approve · 将 spender 额度设为 0',
+          [['模拟代币合约', 'SIMULATED-USDT-CONTRACT'], ['被授权方', 'SIMULATED-SPENDER'], ['新授权额度', '0 USDT'], ['真实网络', '无 · 仅本地状态']],
+          '这不是真实钱包请求。点击主按钮只会把本页“可疑授权”改为 0，不会调用合约，也不会生成链上交易哈希。',
+        ),
+        button: '模拟签名并撤销授权', note: '不弹出钱包 · 不广播交易',
+      };
+    }
+
+    function renderProtectChoice() {
+      const recommended = state.keyExposed;
+      return {
+        kicker: 'STEP 04 / PROTECT BALANCE',
+        title: recommended ? '授权已撤销，但仍建议准备安全新钱包' : '授权已撤销，是否转移剩余资产？',
+        description: recommended
+          ? '由于不能排除私钥泄露，仅撤销授权不足以保证旧钱包安全。下一步可在安全设备上生成全新钱包，并模拟转移剩余 USDT；真实迁移可能需要 TRX 或带宽/能量，且无法保证抢在攻击者之前。'
+          : '如果确认只有代币授权被滥用、私钥和账户权限均安全，可以暂时保留资产并继续核查；如果无法确认，转移到全新钱包通常更稳妥。是否转移由所有者自行决定。',
+        visual: `<div class="status-panel warning"><p class="status-label">旧钱包剩余 USDT</p><p class="status-amount">${number(state.oldUsdt)}<small>USDT</small></p><p class="status-meta">新钱包必须使用全新的私钥 / 助记词，不能由旧钱包派生或复制已暴露的助记词。</p><div class="choice-row"><button class="text-button" id="skipMigrationBtn" type="button">不转移，直接进入追踪固证 →</button></div></div>`,
+        button: '继续：模拟建立新钱包', note: '迁移是可选决策 · 不代表保证安全',
+      };
+    }
+
+    function renderNewWallet() {
+      return {
+        kicker: 'STEP 04 / NEW WALLET',
+        title: '在安全设备上建立并备份全新钱包',
+        description: '新钱包应使用官方钱包软件和安全随机环境生成。助记词只在离线、私密环境中备份，不截图、不发给任何人，也不要输入本页。演练不会生成真实密钥。',
+        visual: confirmationPreview(
+          '模拟新钱包已准备',
+          [['新地址', 'SIMULATED-NEW-WALLET'], ['助记词 / 私钥', '本页不生成、不收集、不显示'], ['旧钱包授权', state.revoked ? '已在本模拟中撤销' : '未执行撤销']],
+          '这只是流程示意。真实转移前，请核对新地址属于自己，并先了解 TRX、带宽和能量费用；不要把全部注意力放在“追回”而忽略剩余资产安全。',
+        ),
+        button: '我已安全备份（模拟）', note: '不生成真实地址或密钥',
+      };
+    }
+
+    function renderTransferSign() {
+      return {
+        kicker: 'STEP 04 / TRANSFER REMAINING',
+        title: '核对：仅转移旧钱包剩余资产到自己的新钱包',
+        description: `本次模拟将 ${number(state.oldUsdt)} USDT 从旧钱包转到新钱包。它是资产保管位置的迁移，不是把已经被转走的 ${number(state.lost)} USDT 召回。`,
+        visual: confirmationPreview(
+          'TRC20 Transfer · 转移剩余 USDT',
+          [['发送方', 'SIMULATED-OLD-WALLET'], ['接收方', 'SIMULATED-NEW-WALLET（自己）'], ['模拟金额', `${number(state.oldUsdt)} USDT`], ['手续费', '未模拟 · 以真实钱包估算为准']],
+          '不会出现真实钱包弹窗。若旧私钥已被他人控制，真实迁移可能失败或被抢先确认；不要因此向任何“加速追回”服务付费。',
+        ),
+        button: '模拟签名并转移剩余 USDT', note: '不广播 · 无真实资金移动',
+      };
+    }
+
+    function renderEvidence() {
+      return {
+        kicker: 'STEP 05 / TRACE & REPORT',
+        title: '追踪资金流向，保存证据并联系相关平台',
+        description: '链上追踪可以帮助说明资金去了哪里，但不能直接撤销交易。若资产进入交易所或其他受管平台，可通过其官方客服/申诉渠道提交材料；是否冻结或协助由平台及有权机关依法决定。',
+        visual: `<ul class="checklist">
+          <li>保存真实交易哈希、时间、资产名称、数量、发送/接收地址和钓鱼页面；不要只保存聊天截图。</li>
+          <li>用 FlowScope 等只读工具整理流向，标记已知的交易所或平台入口；地址标签不等于身份认定。</li>
+          <li>如涉及交易所、托管平台或跨链服务，只通过其官方域名提交申诉，警惕假冒客服和“先付解冻费”。</li>
+          <li>如遭遇诈骗或盗窃，尽快向当地公安机关报案，并按要求提供原始证据；本模拟不替代报案或法律意见。</li>
+        </ul>`,
+        button: '完成处置演练', note: '下一步：查看演练总结',
+      };
+    }
+
+    function renderSuccess() {
+      const protectedText = state.migrated
+        ? `模拟中 ${number(state.newUsdt)} USDT 已转入新钱包，旧钱包剩余 USDT 变为 0。`
+        : '本次演练选择暂不迁移剩余资产；真实环境中仍需自行评估私钥和权限风险。';
+      return {
+        kicker: 'SIMULATION COMPLETE',
+        title: '处置流程演练完成，而不是“资金追回成功”',
+        description: `${protectedText}此前已转出的 ${number(state.lost)} USDT 仍未找回，也没有任何链上撤回、冻结或回执。完成这些步骤只代表你演练了降低后续风险、追踪和求助的过程。`,
+        visual: `<div class="status-panel success"><div class="success-mark" aria-hidden="true">✓</div><p class="status-label">演练结果</p><p class="status-meta">可疑授权：${state.revoked ? '已在模拟中改为 0' : state.approvals ? '未处理' : '本场景无需撤销'}<br>新钱包 USDT：${number(state.newUsdt)}<br>已转出未找回：${number(state.lost)} USDT<br>真实资产状态：未读取、未改变</p></div>`,
+        button: '再演一次', note: '本地演示结束 · 无真实交易',
+      };
+    }
+
+    function currentView() {
+      switch (state.stage) {
+        case 'isolate': return renderIsolate();
+        case 'inspect': return renderInspect();
+        case 'revoke-sign': return renderRevoke();
+        case 'protect-choice': return renderProtectChoice();
+        case 'new-wallet': return renderNewWallet();
+        case 'transfer-sign': return renderTransferSign();
+        case 'evidence': return renderEvidence();
+        case 'success': return renderSuccess();
+        default: return renderReview();
+      }
+    }
+
+    function stepStatus(step) {
+      const order = ['review', 'isolate', 'inspect', 'revoke-sign', 'protect-choice', 'new-wallet', 'transfer-sign', 'evidence', 'success'];
+      const index = order.indexOf(state.stage);
+      if (step === 'stop') {
+        if (state.stage === 'review' || state.stage === 'isolate') return 'current';
+        return 'done';
+      }
+      if (step === 'inspect') {
+        if (state.stage === 'inspect') return 'current';
+        return index > 2 ? 'done' : '';
+      }
+      if (step === 'block') {
+        if (scenarioKey === 'key') return 'skipped';
+        if (index < 3) return '';
+        if (state.stage === 'revoke-sign') return 'current';
+        return 'done';
+      }
+      if (step === 'protect') {
+        if (['protect-choice', 'new-wallet', 'transfer-sign'].includes(state.stage)) return 'current';
+        if (index >= 7) return state.migrated ? 'done' : 'skipped';
+        return index > 5 ? 'current' : '';
+      }
+      if (step === 'trace') {
+        if (state.stage === 'evidence') return 'current';
+        return state.stage === 'success' ? 'done' : '';
+      }
+      return '';
+    }
+
+    function render() {
+      const view = currentView();
+      $('stageKicker').textContent = view.kicker;
+      $('stageTitle').textContent = view.title;
+      $('stageDescription').textContent = view.description;
+      $('stageVisual').innerHTML = view.visual;
+      $('primaryAction').textContent = view.button;
+      $('actionNote').textContent = view.note;
+      $('trxValue').innerHTML = `${number(state.trx)}<small>TRX</small>`;
+      $('oldUsdtValue').innerHTML = `${number(state.oldUsdt)}<small>USDT</small>`;
+      $('newUsdtValue').innerHTML = `${number(state.newUsdt)}<small>USDT</small>`;
+      $('lostValue').innerHTML = `${number(state.lost)}<small>USDT</small>`;
+      $('allowanceValue').textContent = state.approvals ? `${state.approvals} 项` : '未发现';
+      $('riskNote').textContent = state.keyExposed
+        ? '私钥泄露：撤销授权不等于更换密钥，旧地址应视为失守。'
+        : '授权撤销只阻止后续划扣，不撤回已转出的资产。';
+      $('eventLog').innerHTML = events.map((event) => `<li><span class="event-time">${escapeHtml(event.time)} · LOCAL</span>${escapeHtml(event.message)}</li>`).join('');
+
+      document.querySelectorAll('[data-step]').forEach((item) => {
+        const status = stepStatus(item.dataset.step);
+        item.classList.toggle('is-current', status === 'current');
+        item.classList.toggle('is-done', status === 'done');
+        item.classList.toggle('is-skipped', status === 'skipped');
+        const label = item.querySelector('small');
+        const labels = {
+          stop: '不再签署可疑请求', inspect: '交易、授权与权限', block: '撤销可疑授权', protect: '安全新钱包', trace: '平台求助与报案',
+        };
+        if (status === 'done') label.textContent = '已完成';
+        else if (status === 'current') label.textContent = '当前步骤';
+        else if (status === 'skipped') {
+          if (item.dataset.step === 'block') label.textContent = '不能撤销私钥';
+          else if (item.dataset.step === 'protect') label.textContent = '本次未转移';
+          else label.textContent = '无需本步';
+        } else label.textContent = labels[item.dataset.step];
+      });
+
+      $('skipMigrationBtn')?.addEventListener('click', skipMigration);
+    }
+
+    function skipMigration() {
+      stopAuto();
+      state.migrationSkipped = true;
+      addEvent('本次演练选择暂不迁移剩余资产；进入追踪固证');
+      setStage('evidence');
+    }
+
+    function performPrimary() {
+      switch (state.stage) {
+        case 'success':
+          resetScenario();
+          return;
+        case 'review':
+          setStage('isolate');
+          return;
+        case 'isolate':
+          state.isolated = true;
+          setStage('inspect', '已停止可疑操作；开始核查模拟交易与授权');
+          return;
+        case 'inspect':
+          setStage(scenarioKey === 'key' ? 'new-wallet' : 'revoke-sign');
+          return;
+        case 'revoke-sign':
+          state.approvals = 0;
+          state.revoked = true;
+          setStage('protect-choice', '模拟授权额度已改为 0；已转出资产未返回');
+          return;
+        case 'protect-choice':
+          setStage('new-wallet');
+          return;
+        case 'new-wallet':
+          state.newWalletReady = true;
+          setStage('transfer-sign');
+          return;
+        case 'transfer-sign':
+          state.newUsdt = state.oldUsdt;
+          state.oldUsdt = 0;
+          state.migrated = true;
+          setStage('evidence', '模拟剩余 USDT 已转入新钱包；不是已丢失资产被追回');
+          return;
+        case 'evidence':
+          setStage('success');
+          return;
+        default:
+          setStage('review');
+      }
+    }
+
+    function stopAuto() {
+      auto = false;
+      clearTimeout(autoTimer);
+      autoTimer = null;
+      $('autoPlayBtn').setAttribute('aria-pressed', 'false');
+      $('autoPlayBtn').textContent = '▶ 自动播放';
+    }
+
+    function autoStep() {
+      if (!auto) return;
+      if (state.stage === 'success') {
+        stopAuto();
+        return;
+      }
+      performPrimary();
+      if (!auto || state.stage === 'success') {
+        stopAuto();
+        return;
+      }
+      autoTimer = setTimeout(autoStep, 1050);
+    }
+
+    $('primaryAction').addEventListener('click', () => { stopAuto(); performPrimary(); });
+    $('resetBtn').addEventListener('click', () => resetScenario());
+    $('autoPlayBtn').addEventListener('click', () => {
+      if (auto) { stopAuto(); return; }
+      if (state.stage === 'success') resetScenario();
+      auto = true;
+      $('autoPlayBtn').setAttribute('aria-pressed', 'true');
+      $('autoPlayBtn').textContent = '⏸ 暂停播放';
+      autoStep();
+    });
+    document.querySelectorAll('[data-scenario]').forEach((button) => {
+      button.addEventListener('click', () => resetScenario(button.dataset.scenario));
+    });
+
+    resetScenario('approval');
+  </script>
+</body>
+</html>
