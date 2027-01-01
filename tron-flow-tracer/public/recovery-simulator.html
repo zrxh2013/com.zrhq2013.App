@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="明确标注为模拟的 TRON 质押解冻与到期提取流程演示；不连接钱包、不签名、不广播交易。">
+  <title>FlowScope · 锁定资金唤回模拟</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07110d;
+      --panel: rgba(13, 29, 22, 0.82);
+      --panel-strong: #10251c;
+      --line: rgba(151, 194, 178, 0.15);
+      --line-strong: rgba(151, 194, 178, 0.28);
+      --text: #edf8f2;
+      --soft: #c0d3c9;
+      --muted: #829b8e;
+      --accent: #48f0b6;
+      --accent-soft: rgba(72, 240, 182, 0.1);
+      --warning: #f4cc75;
+      --warning-soft: rgba(244, 204, 117, 0.09);
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% -10%, rgba(38, 142, 102, 0.19), transparent 34rem),
+        radial-gradient(circle at 95% 15%, rgba(30, 100, 83, 0.1), transparent 28rem),
+        var(--bg);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    a { color: inherit; }
+    .shell { width: min(1240px, calc(100% - 48px)); margin: 0 auto; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 76px;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border: 1px solid rgba(72, 240, 182, 0.35);
+      border-radius: 10px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-family: var(--mono);
+      font-weight: 700;
+    }
+    .brand strong { display: block; font-size: 14px; letter-spacing: -0.02em; }
+    .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; letter-spacing: 0.13em; }
+    .top-actions { display: flex; align-items: center; gap: 14px; }
+    .sim-badge {
+      padding: 6px 10px;
+      border: 1px solid rgba(244, 204, 117, 0.28);
+      border-radius: 999px;
+      color: var(--warning);
+      background: var(--warning-soft);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .quiet-link { color: var(--muted); font-size: 11px; text-decoration: none; }
+    .quiet-link:hover { color: var(--accent); }
+    main { padding: 42px 0 34px; }
+    .eyebrow { margin: 0 0 12px; color: var(--accent); font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.16; letter-spacing: -0.045em; }
+    .intro { max-width: 780px; margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin: 24px 0 20px;
+      padding: 14px 17px;
+      border: 1px solid rgba(244, 204, 117, 0.22);
+      border-radius: 12px;
+      color: var(--warning);
+      background: var(--warning-soft);
+      font-size: 11px;
+      line-height: 1.7;
+    }
+    .notice strong { flex: 0 0 auto; font-size: 10px; letter-spacing: 0.08em; }
+    .scenario-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .scenario-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .scenario-tab {
+      min-height: 38px;
+      padding: 0 15px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.018);
+      cursor: pointer;
+      font-size: 11px;
+      transition: 160ms ease;
+    }
+    .scenario-tab:hover { border-color: var(--line-strong); color: var(--soft); }
+    .scenario-tab[aria-pressed="true"] {
+      border-color: rgba(72, 240, 182, 0.38);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .auto-button {
+      min-height: 38px;
+      padding: 0 15px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      color: var(--soft);
+      background: transparent;
+      cursor: pointer;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .auto-button:hover, .auto-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    .progress {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+      margin: 0 0 18px;
+      padding: 18px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(9, 22, 16, 0.58);
+      list-style: none;
+    }
+    .progress-step { position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .progress-step:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      z-index: 0;
+      top: 15px;
+      left: 34px;
+      right: 12px;
+      height: 1px;
+      background: var(--line);
+    }
+    .step-index {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      width: 30px;
+      height: 30px;
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      color: var(--muted);
+      background: #0b1a13;
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+    .step-copy { position: relative; z-index: 1; min-width: 0; padding-right: 10px; background: #0b1a13; }
+    .step-copy strong { display: block; color: var(--muted); font-size: 11px; font-weight: 500; }
+    .step-copy small { display: block; margin-top: 3px; color: #5f786b; font-size: 9px; }
+    .progress-step.is-current .step-index { border-color: var(--accent); color: #062016; background: var(--accent); }
+    .progress-step.is-current .step-copy strong { color: var(--accent); }
+    .progress-step.is-done .step-index { border-color: rgba(72, 240, 182, 0.4); color: var(--accent); background: var(--accent-soft); }
+    .progress-step.is-done .step-copy strong { color: var(--soft); }
+    .progress-step.is-done:not(:last-child)::after { background: rgba(72, 240, 182, 0.3); }
+    .progress-step.is-skipped .step-index { border-style: dashed; opacity: 0.55; }
+    .progress-step.is-skipped .step-copy { opacity: 0.55; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.75fr); gap: 18px; }
+    .stage-card, .account-card {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(150deg, rgba(18, 40, 30, 0.88), rgba(8, 21, 15, 0.86));
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.16);
+    }
+    .stage-card { display: flex; flex-direction: column; min-height: 500px; padding: 28px; }
+    .stage-kicker { color: var(--accent); font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; }
+    .stage-card h2 { margin: 10px 0 9px; font-size: 24px; letter-spacing: -0.03em; }
+    .stage-description { max-width: 660px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+    .stage-visual { flex: 1; display: grid; align-content: center; min-height: 190px; padding: 24px 0; }
+    .status-panel {
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: rgba(3, 12, 8, 0.32);
+    }
+    .status-panel.warning { border-color: rgba(244, 204, 117, 0.22); background: rgba(244, 204, 117, 0.045); }
+    .status-panel.success { border-color: rgba(72, 240, 182, 0.3); background: var(--accent-soft); }
+    .status-label { margin: 0 0 7px; color: var(--muted); font-size: 10px; }
+    .status-amount { margin: 0; font-family: var(--mono); font-size: clamp(30px, 4vw, 46px); font-weight: 600; letter-spacing: -0.05em; }
+    .status-amount small { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+    .status-meta { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
+    .mini-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 12px; }
+    .mini-stat { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+    .mini-stat span { display: block; color: var(--muted); font-size: 9px; }
+    .mini-stat strong { display: block; margin-top: 5px; font-family: var(--mono); font-size: 13px; font-weight: 500; }
+    .amount-form { max-width: 430px; }
+    .amount-form label { display: block; margin-bottom: 8px; color: var(--soft); font-size: 11px; }
+    .input-wrap { display: flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 11px; background: rgba(3, 12, 8, 0.5); }
+    .input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(72, 240, 182, 0.08); }
+    .input-wrap input { width: 100%; min-width: 0; height: 50px; padding: 0 15px; border: 0; outline: 0; color: var(--text); background: transparent; font-family: var(--mono); font-size: 20px; }
+    .input-wrap span { padding-right: 15px; color: var(--muted); font-size: 11px; }
+    .input-hint { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; color: var(--muted); font-size: 10px; }
+    .text-button { padding: 0; border: 0; color: var(--accent); background: none; cursor: pointer; font-size: 10px; }
+    .form-error { min-height: 18px; margin: 8px 0 0; color: #ff9d9d; font-size: 10px; }
+    .wallet-preview { max-width: 480px; padding: 18px; border: 1px solid rgba(244, 204, 117, 0.24); border-radius: 14px; background: #111b16; }
+    .wallet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+    .wallet-head strong { font-size: 12px; }
+    .wallet-tag { color: var(--warning); font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; }
+    .wallet-action { margin: 15px 0 4px; color: var(--text); font-family: var(--mono); font-size: 15px; }
+    .wallet-row { display: flex; justify-content: space-between; gap: 20px; padding: 8px 0; color: var(--muted); font-size: 10px; }
+    .wallet-row strong { color: var(--soft); font-family: var(--mono); font-weight: 500; text-align: right; }
+    .wallet-note { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--warning); font-size: 10px; line-height: 1.7; }
+    .success-mark { display: grid; place-items: center; width: 58px; height: 58px; margin-bottom: 16px; border: 1px solid rgba(72, 240, 182, 0.4); border-radius: 50%; color: var(--accent); background: var(--accent-soft); font-size: 28px; }
+    .stage-actions { display: flex; align-items: center; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .primary, .secondary {
+      min-height: 43px;
+      padding: 0 18px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .primary { border: 1px solid var(--accent); color: #042015; background: var(--accent); }
+    .primary:hover { background: #6ff7c8; }
+    .secondary { border: 1px solid var(--line-strong); color: var(--soft); background: transparent; }
+    .secondary:hover { border-color: var(--muted); }
+    .action-note { margin-left: auto; color: var(--muted); font-size: 9px; text-align: right; }
+    .account-card { padding: 24px; }
+    .account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .account-head h2 { margin: 0; font-size: 14px; }
+    .account-head span { color: var(--warning); font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; }
+    .sim-address { margin: 10px 0 20px; color: var(--muted); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
+    .balance-list { display: grid; gap: 2px; }
+    .balance-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid rgba(151, 194, 178, 0.09); }
+    .balance-row span { color: var(--muted); font-size: 11px; }
+    .balance-row strong { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+    .balance-row strong small { margin-left: 4px; color: var(--muted); font-size: 8px; }
+    .balance-row.is-highlight strong { color: var(--accent); }
+    .clock { margin: 18px 0 0; padding: 12px; border-radius: 10px; background: rgba(255,255,255,0.025); }
+    .clock span { display: block; color: var(--muted); font-size: 9px; }
+    .clock strong { display: block; margin-top: 5px; color: var(--soft); font-family: var(--mono); font-size: 10px; font-weight: 400; }
+    .event-log { margin-top: 22px; }
+    .event-log h3 { margin: 0 0 10px; color: var(--soft); font-size: 11px; font-weight: 600; }
+    .event-log ol { display: grid; gap: 10px; max-height: 220px; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
+    .event-log li { position: relative; padding-left: 15px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .event-log li::before { content: ""; position: absolute; top: 6px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
+    .event-log li:first-child { color: var(--soft); }
+    .event-log li:first-child::before { background: var(--accent); }
+    .event-time { display: block; color: #5f786b; font-family: var(--mono); font-size: 8px; }
+    .footnote { margin: 20px 0 0; color: var(--muted); font-size: 10px; line-height: 1.8; }
+    .footnote a { color: var(--soft); }
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+      .stage-card { min-height: 460px; }
+      .account-card { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+      .account-head, .sim-address, .clock { grid-column: 1; }
+      .balance-list { grid-column: 1; }
+      .event-log { grid-column: 2; grid-row: 1 / span 5; margin-top: 0; }
+    }
+    @media (max-width: 680px) {
+      .shell { width: min(100% - 28px, 1240px); }
+      .topbar { min-height: 66px; }
+      .quiet-link { display: none; }
+      main { padding-top: 30px; }
+      .scenario-bar { align-items: stretch; flex-direction: column; }
+      .scenario-tabs { display: grid; grid-template-columns: 1fr; }
+      .progress { grid-template-columns: 1fr 1fr; gap: 18px 10px; padding: 16px; }
+      .progress-step:not(:last-child)::after { display: none; }
+      .stage-card { min-height: 0; padding: 21px; }
+      .stage-card h2 { font-size: 21px; }
+      .stage-visual { min-height: 175px; padding: 20px 0; }
+      .mini-grid { grid-template-columns: 1fr; }
+      .stage-actions { align-items: stretch; flex-direction: column; }
+      .action-note { margin-left: 0; text-align: left; }
+      .account-card { display: block; padding: 20px; }
+      .event-log { margin-top: 20px; }
+      .wallet-row { gap: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="返回 FlowScope">
+        <span class="brand-mark">F</span>
+        <span><strong>FlowScope</strong><small>LOCKED FUND RECOVERY LAB</small></span>
+      </a>
+      <div class="top-actions">
+        <span class="sim-badge">SIMULATION · 纯模拟</span>
+        <a class="quiet-link" href="/">返回真实链上查询 ↗</a>
+      </div>
+    </header>
+
+    <main>
+      <p class="eyebrow">RECOVERY WORKFLOW / INTERACTIVE DEMO</p>
+      <h1>锁定资金唤回<br>流程模拟</h1>
+      <p class="intro">用模拟账户看清“识别状态 → 解冻 → 等待到期 → 提取 → 钱包确认”的每一步。可切换场景、输入解冻数量，或自动播放完整流程。</p>
+      <div class="notice" role="note">
+        <strong>非真实交易</strong>
+        <span>本页不连接钱包、不读取你的地址、不签名、不广播交易，也不产生链上哈希。所有金额、日期、钱包请求和结果均为浏览器内的演示状态；真实唤回必须由资产所有者在官方钱包中确认。</span>
+      </div>
+
+      <div class="scenario-bar">
+        <div class="scenario-tabs" role="group" aria-label="选择模拟场景">
+          <button class="scenario-tab" type="button" data-scenario="staked" aria-pressed="true">① 质押中：完整解冻流程</button>
+          <button class="scenario-tab" type="button" data-scenario="withdrawable" aria-pressed="false">② 已到期：直接提取</button>
+          <button class="scenario-tab" type="button" data-scenario="waiting" aria-pressed="false">③ 等待中：到期后提取</button>
+        </div>
+        <button class="auto-button" id="autoPlayBtn" type="button" aria-pressed="false">▶ 自动播放</button>
+      </div>
+
+      <ol class="progress" id="progressTrack" aria-label="唤回流程进度">
+        <li class="progress-step" data-step="inspect"><span class="step-index">01</span><span class="step-copy"><strong>读取状态</strong><small>识别资金位置</small></span></li>
+        <li class="progress-step" data-step="unstake"><span class="step-index">02</span><span class="step-copy"><strong>发起解冻</strong><small>所有者签名</small></span></li>
+        <li class="progress-step" data-step="wait"><span class="step-index">03</span><span class="step-copy"><strong>等待到期</strong><small>模拟 14 天</small></span></li>
+        <li class="progress-step" data-step="withdraw"><span class="step-index">04</span><span class="step-copy"><strong>提取入账</strong><small>再次签名</small></span></li>
+      </ol>
+
+      <div class="workspace">
+        <section class="stage-card" aria-live="polite">
+          <span class="stage-kicker" id="stageKicker">STEP 01 / INSPECT</span>
+          <h2 id="stageTitle">读取模拟账户</h2>
+          <p class="stage-description" id="stageDescription"></p>
+          <div class="stage-visual" id="stageVisual"></div>
+          <div class="stage-actions">
+            <button class="primary" id="primaryAction" type="button">开始模拟</button>
+            <button class="secondary" id="resetBtn" type="button">重置本场景</button>
+            <span class="action-note" id="actionNote">仅变更本页模拟数字</span>
+          </div>
+        </section>
+
+        <aside class="account-card" aria-label="模拟账户状态">
+          <div class="account-head"><h2>模拟账户资产</h2><span>NOT ON-CHAIN</span></div>
+          <p class="sim-address">SIMULATED-ADDRESS · 非真实 TRON 地址</p>
+          <div class="balance-list">
+            <div class="balance-row"><span>可用余额</span><strong id="availableValue">120<small>TRX</small></strong></div>
+            <div class="balance-row"><span>自身质押中</span><strong id="stakedValue">2,000<small>TRX</small></strong></div>
+            <div class="balance-row"><span>解冻等待中</span><strong id="pendingValue">0<small>TRX</small></strong></div>
+            <div class="balance-row is-highlight"><span>到期可提取</span><strong id="withdrawableValue">0<small>TRX</small></strong></div>
+          </div>
+          <div class="clock"><span>当前模拟时间</span><strong id="clockValue">—</strong></div>
+          <div class="event-log">
+            <h3>本地演示日志</h3>
+            <ol id="eventLog"></ol>
+          </div>
+        </aside>
+      </div>
+
+      <p class="footnote">真实环境中，Stake 2.0 解冻等待期由链参数控制，主网当前通常为 14 天；到期后仍需执行 Withdraw 交易。本模拟不覆盖 TRC20/TRC10 合约锁仓、跨链桥、交易所内部账本、对外委托或他人地址资产。<a href="https://support.tronscan.org/hc/en-us/articles/17212088328345-How-to-unstake-my-TRX" target="_blank" rel="noopener noreferrer">查看官方操作说明 ↗</a></p>
+    </main>
+  </div>
+
+  <script>
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const scenarios = {
+      staked: {
+        label: '质押中', available: 120, staked: 2000, pending: 0, withdrawable: 0,
+        unlockAt: null, initialStage: 'review', amount: 1000,
+      },
+      withdrawable: {
+        label: '已到期', available: 120, staked: 1000, pending: 0, withdrawable: 1000,
+        unlockAt: now - DAY, initialStage: 'review', amount: 1000,
+      },
+      waiting: {
+        label: '等待中', available: 120, staked: 1000, pending: 1000, withdrawable: 0,
+        unlockAt: now + 6 * DAY, initialStage: 'review', amount: 1000,
+      },
+    };
+
+    let scenarioKey = 'staked';
+    let state = null;
+    let auto = false;
+    let autoTimer = null;
+    let events = [];
+
+    const $ = (id) => document.getElementById(id);
+    const number = (value) => new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 }).format(value || 0);
+    const dateTime = (value) => value ? new Intl.DateTimeFormat('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(new Date(value)) : '—';
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[char]);
+
+    function addEvent(message) {
+      events.unshift({ message, time: state?.simNow || Date.now() });
+      events = events.slice(0, 8);
+    }
+
+    function resetScenario(key = scenarioKey) {
+      stopAuto();
+      scenarioKey = key;
+      const base = scenarios[key];
+      state = {
+        ...base,
+        simNow: now,
+        stage: 'review',
+        activeAmount: base.pending || base.withdrawable || base.amount,
+      };
+      events = [];
+      addEvent(`已载入“${base.label}”模拟账户；未连接钱包`);
+      document.querySelectorAll('[data-scenario]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.scenario === key));
+      });
+      render();
+    }
+
+    function setStage(stage) {
+      state.stage = stage;
+      render();
+    }
+
+    function walletPreview(action, amount, kind) {
+      const title = kind === 'unstake' ? '解冻 TRX · UnfreezeBalanceV2' : '提取已到期 TRX · WithdrawExpireUnfreeze';
+      return `
+        <div class="wallet-preview">
+          <div class="wallet-head"><strong>模拟钱包确认</strong><span class="wallet-tag">NOT A REAL WALLET</span></div>
+          <p class="wallet-action">${escapeHtml(title)}</p>
+          <div class="wallet-row"><span>操作账户</span><strong>SIMULATED-ADDRESS</strong></div>
+          <div class="wallet-row"><span>模拟金额</span><strong>${number(amount)} TRX</strong></div>
+          <div class="wallet-row"><span>真实网络</span><strong>无 · 仅本地状态</strong></div>
+          <p class="wallet-note">这不是真实钱包请求，也不会弹出 TronLink。点击主按钮只表示完成一次“模拟签名”，不会生成真实交易或链上回执。</p>
+        </div>
+      `;
+    }
+
+    function renderReview() {
+      const hasWithdrawable = state.withdrawable > 0;
+      const isWaiting = state.pending > 0;
+      const title = hasWithdrawable ? '检测到已到期可提取金额' : isWaiting ? '检测到解冻申请仍在等待' : '检测到 TRX 仍在质押中';
+      const description = hasWithdrawable
+        ? `模拟账户有 ${number(state.withdrawable)} TRX 已结束等待期。可以跳过解冻和等待，直接进入提取及所有者签名步骤。`
+        : isWaiting
+          ? `模拟账户有 ${number(state.pending)} TRX 正在解冻等待中。本演练会把时间推进到可提取日期，不进行真实倒计时。`
+          : `模拟账户有 ${number(state.staked)} TRX 处于质押状态。先输入本次想解冻的数量，再模拟两次签名和 14 天等待。`;
+      const visual = hasWithdrawable
+        ? `<div class="status-panel success"><p class="status-label">到期可提取</p><p class="status-amount">${number(state.withdrawable)}<small>TRX</small></p><p class="status-meta">等待期已结束 · 仍需执行 Withdraw 并由所有者签名</p></div>`
+        : isWaiting
+          ? `<div class="status-panel warning"><p class="status-label">解冻等待中</p><p class="status-amount">${number(state.pending)}<small>TRX</small></p><p class="status-meta">预计可提取：${dateTime(state.unlockAt)} · 模拟时间可直接推进</p></div>`
+          : `<div class="status-panel"><p class="status-label">自身质押中</p><p class="status-amount">${number(state.staked)}<small>TRX</small></p><div class="mini-grid"><div class="mini-stat"><span>可用余额</span><strong>${number(state.available)} TRX</strong></div><div class="mini-stat"><span>待领取奖励</span><strong>不在本模拟中</strong></div><div class="mini-stat"><span>对外委托</span><strong>不在本模拟中</strong></div></div></div>`;
+      return { title, description, visual, kicker: 'STEP 01 / INSPECT', button: '开始模拟', note: '只读识别 · 不连接钱包' };
+    }
+
+    function renderUnstakeForm() {
+      return {
+        title: '输入本次解冻数量',
+        description: '可以解冻部分或全部质押 TRX。真实操作中，解冻会回收相应 TRON Power，并可能减少投票；资源和投票变化以钱包确认后的链上结果为准。',
+        visual: `
+          <div class="amount-form">
+            <label for="unstakeAmount">解冻数量（TRX）</label>
+            <div class="input-wrap"><input id="unstakeAmount" type="number" min="1" max="${state.staked}" step="1" value="${state.activeAmount}" inputmode="decimal"><span>TRX</span></div>
+            <div class="input-hint"><span>可解冻质押：${number(state.staked)} TRX</span><button class="text-button" id="maxAmountBtn" type="button">全部解冻</button></div>
+            <p class="form-error" id="amountError" role="alert"></p>
+          </div>
+        `,
+        kicker: 'STEP 02 / UNSTAKE', button: '确认解冻金额', note: '下一步为模拟钱包签名',
+      };
+    }
+
+    function renderWaiting() {
+      return {
+        title: state.simNow >= state.unlockAt ? '等待期已结束' : '等待解冻到期',
+        description: state.simNow >= state.unlockAt
+          ? '模拟时间已到达可提取节点。下一步核对金额并执行提取；真实环境还需要提交 Withdraw 交易并等待链上确认。'
+          : `当前申请预计在 ${dateTime(state.unlockAt)} 到期。为了快速展示，本页可用按钮一次性推进 14 天模拟时间；真实环境不能跳过等待期。`,
+        visual: `
+          <div class="status-panel ${state.withdrawable ? 'success' : 'warning'}">
+            <p class="status-label">${state.withdrawable ? '已转为到期可提取' : '等待期余额'}</p>
+            <p class="status-amount">${number(state.withdrawable || state.pending)}<small>TRX</small></p>
+            <p class="status-meta">申请到期时间：${dateTime(state.unlockAt)}<br>当前模拟时间：${dateTime(state.simNow)}</p>
+          </div>
+        `,
+        kicker: 'STEP 03 / WAIT', button: state.withdrawable ? '下一步：核对提取' : '推进模拟时间至到期', note: '时间推进仅影响本页显示',
+      };
+    }
+
+    function renderWithdraw() {
+      return {
+        title: '核对到期提取',
+        description: `本次将提取 ${number(state.activeAmount)} TRX 到模拟账户可用余额。点击继续后还需进行第二次“模拟签名”；真实环境请再次核对钱包中的地址、金额和合约内容。`,
+        visual: `<div class="status-panel success"><p class="status-label">本次可提取</p><p class="status-amount">${number(state.withdrawable)}<small>TRX</small></p><p class="status-meta">提取目标：当前模拟账户自身 · 不会转到其他地址</p></div>`,
+        kicker: 'STEP 04 / WITHDRAW', button: '确认提取金额', note: '下一步为第二次模拟签名',
+      };
+    }
+
+    function renderSuccess() {
+      return {
+        title: '模拟流程已完成',
+        description: `在这次模拟中，${number(state.activeAmount)} TRX 已从锁定状态转入可用余额。它不是真实“召回成功”，没有链上交易、真实到账或可核验哈希。`,
+        visual: `<div class="status-panel success"><div class="success-mark" aria-hidden="true">✓</div><p class="status-label">模拟可用余额</p><p class="status-amount">${number(state.available)}<small>TRX</small></p><p class="status-meta">质押 ${number(state.staked)} · 等待 ${number(state.pending)} · 可提取 ${number(state.withdrawable)}<br>真实结果以官方钱包签名和 TRON 链上回执为准。</p></div>`,
+        kicker: 'SIMULATION COMPLETE', button: '再演一次', note: '本地演示结束 · 无真实资金移动',
+      };
+    }
+
+    function currentView() {
+      switch (state.stage) {
+        case 'unstake-form': return renderUnstakeForm();
+        case 'sign-unstake': return { title: '模拟签名：发起解冻', description: '核对下面的模拟操作。确认后才会把质押金额转入“解冻等待中”；真实钱包可能还会要求输入密码或进行硬件确认。', visual: walletPreview('unstake', state.activeAmount, 'unstake'), kicker: 'STEP 02 / SIGN', button: '模拟签名并解冻', note: '不会调用真实钱包' };
+        case 'waiting': return renderWaiting();
+        case 'withdraw': return renderWithdraw();
+        case 'sign-withdraw': return { title: '模拟签名：确认提取', description: '这是第二步链上操作的模拟确认。完成后，到期可提取金额才会进入模拟可用余额。', visual: walletPreview('withdraw', state.activeAmount, 'withdraw'), kicker: 'STEP 04 / SIGN', button: '模拟签名并提取', note: '不会广播交易' };
+        case 'success': return renderSuccess();
+        case 'withdraw-ready': return renderWithdraw();
+        default: return renderReview();
+      }
+    }
+
+    function stepStatus(step) {
+      const order = ['review', 'unstake-form', 'sign-unstake', 'waiting', 'withdraw', 'sign-withdraw', 'success'];
+      const index = order.indexOf(state.stage);
+      if (step === 'inspect') return state.stage === 'review' ? 'current' : 'done';
+      if (step === 'unstake') {
+        if (scenarioKey !== 'staked') return scenarioKey === 'waiting' && index >= 3 ? 'done' : 'skipped';
+        if (state.stage === 'unstake-form' || state.stage === 'sign-unstake') return 'current';
+        return index > 2 ? 'done' : '';
+      }
+      if (step === 'wait') {
+        if (scenarioKey === 'withdrawable') return 'skipped';
+        if (state.stage === 'waiting') return state.withdrawable ? 'done' : 'current';
+        return index >= 4 ? 'done' : '';
+      }
+      if (step === 'withdraw') {
+        if (state.stage === 'withdraw' || state.stage === 'sign-withdraw' || state.stage === 'withdraw-ready') return 'current';
+        return state.stage === 'success' ? 'done' : '';
+      }
+      return '';
+    }
+
+    function render() {
+      const view = currentView();
+      $('stageKicker').textContent = view.kicker;
+      $('stageTitle').textContent = view.title;
+      $('stageDescription').textContent = view.description;
+      $('stageVisual').innerHTML = view.visual;
+      $('primaryAction').textContent = view.button;
+      $('actionNote').textContent = view.note;
+      $('availableValue').innerHTML = `${number(state.available)}<small>TRX</small>`;
+      $('stakedValue').innerHTML = `${number(state.staked)}<small>TRX</small>`;
+      $('pendingValue').innerHTML = `${number(state.pending)}<small>TRX</small>`;
+      $('withdrawableValue').innerHTML = `${number(state.withdrawable)}<small>TRX</small>`;
+      $('clockValue').textContent = dateTime(state.simNow);
+      $('eventLog').innerHTML = events.map((event) => `<li><span class="event-time">${escapeHtml(dateTime(event.time))} · LOCAL</span>${escapeHtml(event.message)}</li>`).join('');
+      document.querySelectorAll('[data-step]').forEach((item) => {
+        const status = stepStatus(item.dataset.step);
+        item.classList.toggle('is-current', status === 'current');
+        item.classList.toggle('is-done', status === 'done');
+        item.classList.toggle('is-skipped', status === 'skipped');
+        const label = item.querySelector('small');
+        const labels = { inspect: '识别资金位置', unstake: '所有者签名', wait: '模拟 14 天', withdraw: '再次签名' };
+        if (status === 'done') label.textContent = '已完成';
+        else if (status === 'skipped') label.textContent = scenarioKey === 'withdrawable' && item.dataset.step === 'wait' ? '无需等待' : '无需本步';
+        else if (status === 'current') label.textContent = '当前步骤';
+        else label.textContent = labels[item.dataset.step];
+      });
+      if (state.stage === 'unstake-form') {
+        $('maxAmountBtn')?.addEventListener('click', () => {
+          $('unstakeAmount').value = state.staked;
+          $('amountError').textContent = '';
+        });
+        $('unstakeAmount')?.addEventListener('input', () => { $('amountError').textContent = ''; });
+      }
+    }
+
+    function performPrimary() {
+      if (state.stage === 'success') {
+        resetScenario();
+        return;
+      }
+      if (state.stage === 'review') {
+        if (scenarioKey === 'staked') setStage('unstake-form');
+        else if (scenarioKey === 'waiting') setStage('waiting');
+        else setStage('withdraw');
+        return;
+      }
+      if (state.stage === 'unstake-form') {
+        const input = $('unstakeAmount');
+        const value = Number(input?.value);
+        if (!Number.isFinite(value) || value <= 0) {
+          $('amountError').textContent = '请输入大于 0 的解冻数量。';
+          return;
+        }
+        if (value > state.staked) {
+          $('amountError').textContent = `解冻数量不能超过当前质押 ${number(state.staked)} TRX。`;
+          return;
+        }
+        state.activeAmount = value;
+        setStage('sign-unstake');
+        return;
+      }
+      if (state.stage === 'sign-unstake') {
+        state.staked -= state.activeAmount;
+        state.pending += state.activeAmount;
+        state.unlockAt = state.simNow + 14 * DAY;
+        addEvent(`模拟解冻 ${number(state.activeAmount)} TRX；等待期开始`);
+        setStage('waiting');
+        return;
+      }
+      if (state.stage === 'waiting') {
+        if (!state.withdrawable) {
+          state.simNow = Math.max(state.simNow, state.unlockAt || state.simNow + 14 * DAY);
+          state.withdrawable = state.pending;
+          state.pending = 0;
+          addEvent('模拟时间推进至到期；金额转为可提取');
+        }
+        setStage('withdraw');
+        return;
+      }
+      if (state.stage === 'withdraw') {
+        setStage('sign-withdraw');
+        return;
+      }
+      if (state.stage === 'sign-withdraw') {
+        const amount = Math.min(state.activeAmount, state.withdrawable);
+        state.withdrawable -= amount;
+        state.available += amount;
+        addEvent(`模拟提取 ${number(amount)} TRX；可用余额增加`);
+        setStage('success');
+      }
+    }
+
+    function stopAuto() {
+      auto = false;
+      clearTimeout(autoTimer);
+      autoTimer = null;
+      $('autoPlayBtn').setAttribute('aria-pressed', 'false');
+      $('autoPlayBtn').textContent = '▶ 自动播放';
+    }
+
+    function autoStep() {
+      if (!auto) return;
+      if (state.stage === 'success') {
+        stopAuto();
+        return;
+      }
+      performPrimary();
+      if (!auto) return;
+      if (state.stage === 'success') {
+        stopAuto();
+        return;
+      }
+      if (state.stage === 'unstake-form') {
+        // Use the default valid amount; auto-play does not submit user-edited invalid input.
+        const input = $('unstakeAmount');
+        if (input) input.value = state.activeAmount || 1000;
+      }
+      autoTimer = setTimeout(autoStep, 950);
+    }
+
+    $('primaryAction').addEventListener('click', () => { stopAuto(); performPrimary(); });
+    $('resetBtn').addEventListener('click', () => resetScenario());
+    $('autoPlayBtn').addEventListener('click', () => {
+      if (auto) { stopAuto(); return; }
+      if (state.stage === 'success') resetScenario();
+      auto = true;
+      $('autoPlayBtn').setAttribute('aria-pressed', 'true');
+      $('autoPlayBtn').textContent = '⏸ 暂停播放';
+      autoStep();
+    });
+    document.querySelectorAll('[data-scenario]').forEach((button) => {
+      button.addEventListener('click', () => resetScenario(button.dataset.scenario));
+    });
+
+    resetScenario('staked');
+  </script>
+</body>
+</html>
