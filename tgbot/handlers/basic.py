@@ -37,8 +37,12 @@ HELP_TEXT = """<b>命令列表</b>
 🐙 GitHub
 /gh repo owner/name - 仓库摘要（star/fork/最新 Release）
 /gh issues owner/name - 最近的 open issue
+/gh prs owner/name - 最近的 open PR
+/gh user 用户名 - 用户概览
 /ghnew owner/name 标题 | 正文 - 创建 issue（需配置 GITHUB_*）
-/ghwatch owner/name - 订阅仓库动态推送（新 Release/新提交）
+/ghclose owner/name 编号 - 关闭 issue（需配置 GITHUB_*）
+/ghcomment owner/name 编号 评论 - 评论 issue/PR（需配置 GITHUB_*）
+/ghwatch owner/name [release|commit|issues|prs] - 订阅动态推送
 /ghunwatch owner/name - 退订推送
 /ghlist - 查看本会话订阅列表
 未配置 GITHUB_* 时查询限流 60 次/小时，配置后 5000 次/小时

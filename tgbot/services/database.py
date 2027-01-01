@@ -63,11 +63,13 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS gh_watches (
                 chat_id  INTEGER NOT NULL,
                 repo     TEXT NOT NULL,
+                kind     TEXT NOT NULL DEFAULT 'release',
                 last_key TEXT NOT NULL,
-                PRIMARY KEY (chat_id, repo)
+                PRIMARY KEY (chat_id, repo, kind)
             )
             """
         )
+        _migrate_gh_watches(conn)
 
 
 def add_reminder(chat_id: int, text: str, run_at: datetime) -> int:
@@ -205,29 +207,59 @@ def all_digest_prefs() -> list[tuple[int, list[str]]]:
 # ---- GitHub 仓库动态订阅 ----
 
 
-def add_gh_watch(chat_id: int, repo: str, last_key: str) -> None:
+def _migrate_gh_watches(conn: sqlite3.Connection) -> None:
+    """旧版 gh_watches 无 kind 列：按 last_key 前缀推断类型后重建表。"""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(gh_watches)")}
+    if not cols or "kind" in cols:
+        return
+    conn.execute(
+        """
+        CREATE TABLE gh_watches_new (
+            chat_id  INTEGER NOT NULL,
+            repo     TEXT NOT NULL,
+            kind     TEXT NOT NULL DEFAULT 'release',
+            last_key TEXT NOT NULL,
+            PRIMARY KEY (chat_id, repo, kind)
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO gh_watches_new (chat_id, repo, kind, last_key)
+        SELECT chat_id, repo,
+               CASE WHEN last_key LIKE 'release:%' THEN 'release' ELSE 'commit' END,
+               last_key
+        FROM gh_watches
+        """
+    )
+    conn.execute("DROP TABLE gh_watches")
+    conn.execute("ALTER TABLE gh_watches_new RENAME TO gh_watches")
+
+
+def add_gh_watch(chat_id: int, repo: str, kind: str, last_key: str) -> None:
     with _connect() as conn:
         conn.execute(
             """
-            INSERT INTO gh_watches (chat_id, repo, last_key) VALUES (?, ?, ?)
-            ON CONFLICT(chat_id, repo) DO UPDATE SET last_key = excluded.last_key
+            INSERT INTO gh_watches (chat_id, repo, kind, last_key) VALUES (?, ?, ?, ?)
+            ON CONFLICT(chat_id, repo, kind) DO UPDATE SET last_key = excluded.last_key
             """,
-            (chat_id, repo, last_key),
+            (chat_id, repo, kind, last_key),
         )
 
 
-def remove_gh_watch(chat_id: int, repo: str) -> bool:
+def remove_gh_watch(chat_id: int, repo: str) -> int:
+    """退订该 repo 的所有类型，返回删除的行数。"""
     with _connect() as conn:
         cur = conn.execute(
             "DELETE FROM gh_watches WHERE chat_id = ? AND repo = ?", (chat_id, repo)
         )
-        return cur.rowcount > 0
+        return cur.rowcount
 
 
 def list_gh_watches(chat_id: int) -> list[sqlite3.Row]:
     with _connect() as conn:
         return conn.execute(
-            "SELECT repo, last_key FROM gh_watches WHERE chat_id = ? ORDER BY repo",
+            "SELECT repo, kind, last_key FROM gh_watches WHERE chat_id = ? ORDER BY repo, kind",
             (chat_id,),
         ).fetchall()
 
@@ -235,13 +267,13 @@ def list_gh_watches(chat_id: int) -> list[sqlite3.Row]:
 def all_gh_watches() -> list[sqlite3.Row]:
     with _connect() as conn:
         return conn.execute(
-            "SELECT chat_id, repo, last_key FROM gh_watches ORDER BY repo"
+            "SELECT chat_id, repo, kind, last_key FROM gh_watches ORDER BY repo, kind"
         ).fetchall()
 
 
-def update_gh_watch_last_key(chat_id: int, repo: str, last_key: str) -> None:
+def update_gh_watch_last_key(chat_id: int, repo: str, kind: str, last_key: str) -> None:
     with _connect() as conn:
         conn.execute(
-            "UPDATE gh_watches SET last_key = ? WHERE chat_id = ? AND repo = ?",
-            (last_key, chat_id, repo),
+            "UPDATE gh_watches SET last_key = ? WHERE chat_id = ? AND repo = ? AND kind = ?",
+            (last_key, chat_id, repo, kind),
         )

@@ -97,28 +97,58 @@ def test_gh_watches_roundtrip(tmp_path, monkeypatch):
     assert database.list_gh_watches(1) == []
     assert database.all_gh_watches() == []
 
-    database.add_gh_watch(1, "a/b", "release:v1")
-    database.add_gh_watch(1, "c/d", "commit:abc")
-    database.add_gh_watch(2, "a/b", "release:v1")
+    database.add_gh_watch(1, "a/b", "release", "release:v1")
+    database.add_gh_watch(1, "c/d", "commit", "commit:abc")
+    database.add_gh_watch(1, "c/d", "issues", "issues:0")
+    database.add_gh_watch(2, "a/b", "release", "release:v1")
 
-    assert [r["repo"] for r in database.list_gh_watches(1)] == ["a/b", "c/d"]
-    assert len(database.all_gh_watches()) == 3
+    # 按 repo, kind 排序
+    assert [r["kind"] for r in database.list_gh_watches(1)] == ["release", "commit", "issues"]
+    assert len(database.all_gh_watches()) == 4
 
-    # upsert：同 chat 同 repo 重复订阅覆盖 last_key
-    database.add_gh_watch(1, "a/b", "release:v2")
+    # upsert：同 chat 同 repo 同 kind 重复订阅覆盖 last_key
+    database.add_gh_watch(1, "a/b", "release", "release:v2")
     rows = database.list_gh_watches(1)
-    assert len(rows) == 2
+    assert len(rows) == 3
     assert [r["last_key"] for r in rows if r["repo"] == "a/b"] == ["release:v2"]
 
-    # 轮询后更新基线
-    database.update_gh_watch_last_key(1, "c/d", "commit:def")
-    assert [r["last_key"] for r in database.list_gh_watches(1) if r["repo"] == "c/d"] == [
-        "commit:def"
-    ]
+    # 轮询后更新基线（只影响对应 kind）
+    database.update_gh_watch_last_key(1, "c/d", "commit", "commit:def")
+    assert [
+        r["last_key"]
+        for r in database.list_gh_watches(1)
+        if r["repo"] == "c/d" and r["kind"] == "commit"
+    ] == ["commit:def"]
 
-    # 退订
-    assert database.remove_gh_watch(1, "a/b") is True
-    assert database.remove_gh_watch(1, "a/b") is False
-    assert [r["repo"] for r in database.list_gh_watches(1)] == ["c/d"]
+    # 退订：删除该 repo 的所有类型
+    assert database.remove_gh_watch(1, "c/d") == 2
+    assert database.remove_gh_watch(1, "c/d") == 0
+    assert [r["repo"] for r in database.list_gh_watches(1)] == ["a/b"]
     assert len(database.all_gh_watches()) == 2
+
+
+def test_gh_watches_migration_from_old_schema(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "old.db")
+    import sqlite3
+
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.execute(
+        """
+        CREATE TABLE gh_watches (
+            chat_id  INTEGER NOT NULL,
+            repo     TEXT NOT NULL,
+            last_key TEXT NOT NULL,
+            PRIMARY KEY (chat_id, repo)
+        )
+        """
+    )
+    conn.execute("INSERT INTO gh_watches VALUES (1, 'a/b', 'release:v1')")
+    conn.execute("INSERT INTO gh_watches VALUES (1, 'c/d', 'commit:abc')")
+    conn.commit()
+    conn.close()
+
+    # init_db 触发迁移：按 last_key 前缀推断 kind，数据不丢
+    database.init_db()
+    rows = {(r["repo"], r["kind"], r["last_key"]) for r in database.all_gh_watches()}
+    assert rows == {("a/b", "release", "release:v1"), ("c/d", "commit", "commit:abc")}
 
