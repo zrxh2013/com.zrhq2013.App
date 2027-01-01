@@ -1,0 +1,11 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    # Webhook 模式如需直接暴露端口，取消下面注释：
+    # ports:
+    #   - "8080:8080"
+    command: ["python", "bot.py"]  # Webhook 模式改为 ["python", "bot.py", "--webhook"]

@@ -1,0 +1,96 @@
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+DB_PATH = Path("data/bot.db")
+
+
+def _connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS reminders (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL,
+                text    TEXT NOT NULL,
+                run_at  TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                role    TEXT NOT NULL,
+                content TEXT NOT NULL
+            )
+            """
+        )
+
+
+def add_reminder(chat_id: int, text: str, run_at: datetime) -> int:
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO reminders (chat_id, text, run_at) VALUES (?, ?, ?)",
+            (chat_id, text, run_at.isoformat()),
+        )
+        return int(cur.lastrowid)
+
+
+def all_reminders() -> list[sqlite3.Row]:
+    with _connect() as conn:
+        return conn.execute("SELECT * FROM reminders ORDER BY run_at").fetchall()
+
+
+def list_reminders(chat_id: int) -> list[sqlite3.Row]:
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT * FROM reminders WHERE chat_id = ? ORDER BY run_at", (chat_id,)
+        ).fetchall()
+
+
+def delete_reminder_by_id(reminder_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+
+
+# ---- AI 连续对话历史 ----
+
+
+def append_history(chat_id: int, user_id: int, role: str, content: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO chat_history (chat_id, user_id, role, content) VALUES (?, ?, ?, ?)",
+            (chat_id, user_id, role, content),
+        )
+
+
+def get_history_messages(chat_id: int, user_id: int, limit: int) -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT role, content FROM (
+                SELECT * FROM chat_history WHERE chat_id = ? AND user_id = ?
+                ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (chat_id, user_id, limit),
+        ).fetchall()
+    return [{"role": row["role"], "content": row["content"]} for row in rows]
+
+
+def clear_history(chat_id: int, user_id: int) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "DELETE FROM chat_history WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        )
