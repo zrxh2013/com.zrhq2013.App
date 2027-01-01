@@ -7,7 +7,7 @@
   <meta name="description" content="只读 TRON 交易与地址资金流向追踪工具，支持 TRX、TRC10、TRC20 及节点返回的内部转账、逐层去向与来源分析。">
   <title>FlowScope · TRON 交易流向追踪</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1a16'/%3E%3Cpath d='M16 20h20a8 8 0 0 1 8 8v16M16 32h12a8 8 0 0 1 8 8v4' fill='none' stroke='%2345f0b5' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%2345f0b5'/%3E%3Ccircle cx='44' cy='44' r='4' fill='%2345f0b5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/styles.css?v=5">
+  <link rel="stylesheet" href="/styles.css?v=6">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
@@ -45,7 +45,7 @@
     <section class="hero" id="hero">
       <div class="eyebrow"><span></span> BLOCKCHAIN INTELLIGENCE</div>
       <h1>让每一笔资产流向<br><em>清晰可见。</em></h1>
-      <p class="hero-description">拆解交易中的 TRX、TRC10、TRC20 与已返回的内部转账，沿地址逐层追踪资金去向或来源。</p>
+      <p class="hero-description">拆解交易中的 TRX、TRC10、TRC20 与已返回的内部转账，沿地址逐层追踪资金去向或来源，并检查质押解冻与可领取奖励。</p>
 
       <form class="search-box" id="searchForm" role="search">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -149,6 +149,21 @@
           <span class="token-label">非零 TRC20 持仓</span>
           <div class="token-list" id="tokenList"></div>
         </div>
+      </section>
+
+      <section class="panel recovery-panel" id="recoveryPanel" hidden>
+        <header class="panel-head recovery-head">
+          <div>
+            <span class="section-kicker">LOCKED FUND CHECK</span>
+            <h2>锁定资金唤回检查</h2>
+            <p>查询地址自身的质押 TRX、解冻申请、到期可提取金额与待领取奖励。</p>
+          </div>
+          <div class="panel-actions">
+            <a class="secondary-button compact" id="recoveryGuideLink" href="https://tronprotocol.github.io/documentation-zh/mechanism-algorithm/resource/#_20" target="_blank" rel="noopener noreferrer">官方解冻说明 ↗</a>
+            <button class="primary-button compact" id="checkRecoveryBtn" type="button">检查锁定资金</button>
+          </div>
+        </header>
+        <div class="recovery-body" id="recoveryContent"></div>
       </section>
 
       <section class="panel graph-panel">
@@ -332,6 +347,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/app.js?v=5"></script>
+  <script type="module" src="/app.js?v=6"></script>
 </body>
 </html>

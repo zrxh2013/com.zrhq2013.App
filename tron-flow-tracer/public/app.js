@@ -30,6 +30,7 @@ const state = {
   address: null,
   tx: null,
   overview: null,
+  recovery: null,
   trace: null,
   graphData: null,
   pathAnalysis: null,
@@ -599,6 +600,7 @@ async function loadTransaction(hash) {
   state.kind = 'tx';
   state.tx = null;
   state.overview = null;
+  state.recovery = null;
   state.address = null;
   state.trace = null;
   state.graphData = null;
@@ -628,6 +630,7 @@ async function loadAddress(address, options = {}) {
   state.address = address;
   state.tx = null;
   state.overview = null;
+  state.recovery = null;
   state.trace = null;
   state.graphData = null;
   state.pathAnalysis = null;
@@ -698,6 +701,7 @@ function renderTransaction(tx) {
   ]);
 
   $('addressPanel').hidden = true;
+  $('recoveryPanel').hidden = true;
   $('traceControls').hidden = true;
   $('pathTools').hidden = false;
   $('pathResults').hidden = true;
@@ -751,6 +755,8 @@ function renderAddress(overview) {
   ]);
 
   $('addressPanel').hidden = false;
+  $('recoveryPanel').hidden = false;
+  resetRecoveryPanel();
   $('addressFull').textContent = overview.address;
   $('addressMeta').textContent = `${overview.transfers.length} 条最近记录 · 数据扫描于 ${dateParts(overview.scannedAt)?.full || '—'}`;
   $('addressAvatar').textContent = overview.address.slice(1, 2);
@@ -791,6 +797,231 @@ function renderAddress(overview) {
   renderTable(overview.transfers, true);
   renderWarnings(overview.warnings);
   renderGraphLoading('正在逐层扫描地址，公共节点繁忙时可能需要 10–30 秒…');
+}
+
+function recoveryAmount(rawValue) {
+  if (rawValue === null || rawValue === undefined) return '—';
+  return formatAmount(rawValue, 6);
+}
+
+function recoveryPositive(rawValue) {
+  try {
+    return BigInt(String(rawValue || 0)) > 0n;
+  } catch {
+    return false;
+  }
+}
+
+function recoveryResourceLabel(resource) {
+  if (resource === 'ENERGY') return '能量';
+  if (resource === 'BANDWIDTH') return '带宽';
+  if (resource === 'TRON_POWER') return 'TRON Power';
+  return '其他资源';
+}
+
+function recoveryRemaining(expireAt) {
+  const remaining = Number(expireAt) - Date.now();
+  if (!Number.isFinite(remaining) || remaining <= 0) return '';
+  const days = Math.ceil(remaining / 86_400_000);
+  if (days >= 1) return `约 ${days} 天后到期`;
+  const hours = Math.max(1, Math.ceil(remaining / 3_600_000));
+  return `约 ${hours} 小时后到期`;
+}
+
+function resetRecoveryPanel() {
+  state.recovery = null;
+  $('checkRecoveryBtn').disabled = false;
+  $('checkRecoveryBtn').textContent = '检查锁定资金';
+  $('recoveryContent').innerHTML = `
+    <div class="recovery-start">
+      <div>
+        <strong>读取该地址的链上质押与奖励状态</strong>
+        <p>可查看自身质押、每笔解冻申请的到期时间、已到期可提取 TRX，以及待领取投票/出块奖励。</p>
+      </div>
+      <span class="recovery-readonly">只读查询 · 不发起交易</span>
+    </div>
+  `;
+}
+
+async function loadRecoveryStatus() {
+  if (state.kind !== 'address' || !state.address) return;
+  const seq = state.requestSeq;
+  const address = state.address;
+  $('checkRecoveryBtn').disabled = true;
+  $('checkRecoveryBtn').textContent = '检查中…';
+  $('recoveryContent').innerHTML = `
+    <div class="recovery-loading" role="status">
+      <span class="mini-spinner" aria-hidden="true"></span>
+      正在读取账户质押、解冻记录和可领取奖励…
+    </div>
+  `;
+
+  try {
+    const recovery = await apiFetch(
+      `/api/address/${encodeURIComponent(address)}/recovery?network=${encodeURIComponent(state.network)}`,
+    );
+    if (seq !== state.requestSeq || state.address !== address) return;
+    state.recovery = recovery;
+    renderRecovery(recovery);
+  } catch (error) {
+    if (seq !== state.requestSeq || state.address !== address) return;
+    state.recovery = null;
+    $('checkRecoveryBtn').disabled = false;
+    $('checkRecoveryBtn').textContent = '重新检查';
+    $('recoveryContent').innerHTML = `
+      <div class="recovery-message is-error" role="alert">
+        <span>${escapeHtml(error.message)}</span>
+        <button class="secondary-button compact" type="button" data-recovery-action="retry">重试</button>
+      </div>
+    `;
+  }
+}
+
+function renderRecovery(data) {
+  const staked = data.staked || {};
+  const unstaking = data.unstaking || {};
+  const legacy = data.legacy || {};
+  const delegated = data.delegatedOut || {};
+  const entries = Array.isArray(unstaking.entries) ? unstaking.entries : [];
+  const waitingCount = entries.filter((entry) => entry.status === 'waiting').length;
+  const withdrawable = recoveryPositive(unstaking.withdrawableSun);
+  const hasRewards = recoveryPositive(data.rewardsSun);
+  const stakedTotal = recoveryAmount(staked.totalSun);
+  const rewardUnknown = data.rewardStatus === 'error' || data.rewardsSun === null;
+
+  $('checkRecoveryBtn').disabled = false;
+  $('checkRecoveryBtn').textContent = '重新检查';
+
+  const stakedHints = [
+    `带宽 ${recoveryAmount(staked.bandwidthSun)}`,
+    `能量 ${recoveryAmount(staked.energySun)}`,
+  ];
+  if (recoveryPositive(staked.otherSun)) stakedHints.push(`其他 ${recoveryAmount(staked.otherSun)}`);
+
+  const metrics = [
+    {
+      label: '到期可提取',
+      value: recoveryAmount(unstaking.withdrawableSun),
+      hint: withdrawable ? '解冻等待期已结束，可由所有者提取' : '暂无已到期的解冻金额',
+      ready: withdrawable,
+    },
+    {
+      label: '待领取奖励',
+      value: recoveryAmount(data.rewardsSun),
+      hint: rewardUnknown ? '奖励来源读取失败，请在官方钱包核对' : '投票 / 出块分红，以节点返回为准',
+      ready: hasRewards,
+      unknown: rewardUnknown,
+    },
+    {
+      label: '自身质押中',
+      value: stakedTotal,
+      hint: stakedHints.join(' · '),
+      ready: false,
+    },
+    {
+      label: '解冻等待中',
+      value: recoveryAmount(unstaking.pendingSun),
+      hint: waitingCount ? `${waitingCount} 笔申请尚未到可提取时间` : '暂无等待中的解冻申请',
+      ready: false,
+    },
+  ];
+
+  const steps = [];
+  if (withdrawable) {
+    steps.push(`已有 <strong>${escapeHtml(recoveryAmount(unstaking.withdrawableSun))} TRX</strong> 的解冻到期。由地址所有者在官方钱包的「资源 / 质押 2.0」中选择 <strong>提取（Withdraw）</strong>并签名。`);
+  }
+  if (hasRewards) {
+    steps.push(`检测到 <strong>${escapeHtml(recoveryAmount(data.rewardsSun))} TRX</strong> 待领取奖励。请在官方钱包的投票或奖励页面自行领取，FlowScope 不会代领。`);
+  }
+  if (recoveryPositive(unstaking.pendingSun)) {
+    steps.push(`尚有 <strong>${escapeHtml(recoveryAmount(unstaking.pendingSun))} TRX</strong> 处于解冻等待期，请以下方每笔申请的到期时间为准；到期后再提取。`);
+  }
+  if (recoveryPositive(staked.totalSun)) {
+    steps.push(`如需唤回仍在质押的 TRX，先在官方钱包发起 <strong>解冻（Unstake）</strong>。主网当前通常需等待 14 天，链参数可能调整，实际以解冻申请显示的时间为准。`);
+  }
+  if (recoveryPositive(delegated.totalSun)) {
+    steps.push(`另有 <strong>${escapeHtml(recoveryAmount(delegated.totalSun))} TRX</strong> 对外委托资源，未计入上方“自身质押”。如需收回，先在官方钱包取消委托；是否受锁定期限制以委托记录为准。`);
+  }
+  if (recoveryPositive(legacy.totalSun)) {
+    steps.push(`检测到 <strong>${escapeHtml(recoveryAmount(legacy.totalSun))} TRX</strong> 的 Stake 1.0 旧版冻结。请使用官方钱包的旧版资源 / 解冻入口，可操作时间以链上冻结到期字段为准。`);
+  }
+  if (!steps.length && !rewardUnknown) {
+    steps.push('未检测到上述质押、解冻、到期可提取金额或待领取奖励。该结果不包括 TRC20/TRC10 合约锁仓、跨链桥、交易所内部余额或他人委托给该地址的资源。');
+  }
+
+  const warnings = [...(data.warnings || [])];
+  if (data.activated === false) {
+    warnings.push('节点返回的账户状态为空：该地址可能尚未激活，也可能是节点数据暂未同步；请先核对地址与网络。');
+  }
+
+  const unlockRows = entries.map((entry) => {
+    const date = dateParts(entry.expireAt);
+    const isWithdrawable = entry.status === 'withdrawable';
+    const status = isWithdrawable
+      ? '已到期 · 可提取'
+      : entry.expireAt
+        ? recoveryRemaining(entry.expireAt)
+        : '到期时间未返回';
+    return `
+      <div class="recovery-unlock-row">
+        <span class="recovery-resource">${escapeHtml(recoveryResourceLabel(entry.resource))}</span>
+        <strong title="${escapeHtml(recoveryAmount(entry.amountSun))} TRX">${escapeHtml(recoveryAmount(entry.amountSun))} <small>TRX</small></strong>
+        <span class="recovery-unlock-status ${isWithdrawable ? 'is-ready' : ''}">${escapeHtml(status)}</span>
+        <time>${date ? escapeHtml(date.full) : '—'}</time>
+      </div>
+    `;
+  }).join('');
+
+  const checked = dateParts(data.checkedAt);
+  const explorerUrl = addressUrl(data.address || state.address);
+
+  $('recoveryContent').innerHTML = `
+    <div class="recovery-metrics">
+      ${metrics.map((metric) => `
+        <article class="recovery-metric ${metric.ready ? 'is-ready' : ''} ${metric.unknown ? 'is-unknown' : ''}">
+          <span>${escapeHtml(metric.label)}</span>
+          <strong title="${escapeHtml(metric.value)} TRX">${escapeHtml(metric.value)}<small>TRX</small></strong>
+          <p>${escapeHtml(metric.hint)}</p>
+        </article>
+      `).join('')}
+    </div>
+
+    ${warnings.length ? `
+      <div class="recovery-warnings">
+        ${warnings.map((warning) => `<p>${escapeHtml(warning)}</p>`).join('')}
+      </div>
+    ` : ''}
+
+    <div class="recovery-detail-grid">
+      <section class="recovery-steps-card">
+        <h3>所有者操作清单</h3>
+        <ol class="recovery-steps">${steps.map((step) => `<li>${step}</li>`).join('')}</ol>
+      </section>
+      ${unlockRows ? `
+        <section class="recovery-unlocks">
+          <h3>解冻申请明细 <span>${entries.length} 笔</span></h3>
+          <div class="recovery-unlock-head" aria-hidden="true">
+            <span>资源</span><span>金额</span><span>状态</span><span>可提取时间</span>
+          </div>
+          ${unlockRows}
+        </section>
+      ` : `
+        <section class="recovery-scope-card">
+          <h3>检查范围</h3>
+          <p>${escapeHtml(data.note || '仅覆盖节点返回的原生质押、解冻与奖励状态。')}</p>
+        </section>
+      `}
+    </div>
+
+    <div class="recovery-meta-row">
+      <span>可用余额 ${escapeHtml(recoveryAmount(data.availableBalanceSun))} TRX（不计入锁定金额） · 检查于 ${checked ? escapeHtml(checked.full) : '—'}</span>
+      <div class="recovery-meta-actions">
+        <button class="text-button" type="button" data-recovery-action="copy-address">复制地址</button>
+        <a class="text-button" href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer">在 Tronscan 核对 ↗</a>
+      </div>
+    </div>
+    <p class="recovery-disclaimer">“唤回”只能由地址所有者通过官方钱包签名完成。FlowScope 不接触私钥、不代签、不广播交易，也无法撤回普通转账、他人地址资产或不具备通用提取方法的合约锁仓。</p>
+  `;
 }
 
 function assetSymbol(transfer) {
@@ -1769,6 +2000,7 @@ function resetHome(event) {
   state.kind = null;
   state.tx = null;
   state.overview = null;
+  state.recovery = null;
   state.address = null;
   state.trace = null;
   state.graphData = null;
@@ -1820,6 +2052,15 @@ function bindEvents() {
   $('dismissErrorBtn').addEventListener('click', resetHome);
   $('homeLink').addEventListener('click', resetHome);
   $('applyTraceBtn').addEventListener('click', () => runTrace());
+  $('checkRecoveryBtn').addEventListener('click', loadRecoveryStatus);
+  $('recoveryContent').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-recovery-action]');
+    if (!button) return;
+    if (button.dataset.recoveryAction === 'retry') await loadRecoveryStatus();
+    if (button.dataset.recoveryAction === 'copy-address') {
+      await copyText(state.address, '地址已复制');
+    }
+  });
   $('exportCsvBtn').addEventListener('click', exportCsv);
   $('exportJsonBtn').addEventListener('click', exportGraphJson);
   $('exportReportBtn').addEventListener('click', exportReportHtml);

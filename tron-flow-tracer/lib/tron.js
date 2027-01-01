@@ -751,6 +751,168 @@ export async function getAddressOverview(network, address) {
   };
 }
 
+function sunValue(value) {
+  try {
+    return BigInt(String(value ?? 0));
+  } catch {
+    return 0n;
+  }
+}
+
+function normalizeStakeResource(value) {
+  const type = String(value || 'BANDWIDTH').toUpperCase();
+  if (type === 'ENERGY') return 'ENERGY';
+  if (type === 'TRON_POWER') return 'TRON_POWER';
+  if (type === 'BANDWIDTH') return 'BANDWIDTH';
+  return 'OTHER';
+}
+
+export function summarizeRecoveryAccount(account, rewardPayload, options = {}) {
+  const now = Number(options.now) || Date.now();
+  const staked = { bandwidthSun: 0n, energySun: 0n, otherSun: 0n };
+
+  for (const item of Array.isArray(account.frozenV2) ? account.frozenV2 : []) {
+    if (!item) continue;
+    const resource = normalizeStakeResource(item.type);
+    // TRON_POWER is voting power derived from staked TRX, not an extra balance.
+    if (resource === 'TRON_POWER') continue;
+    const amount = sunValue(item.amount ?? item.frozen_amount);
+    if (resource === 'ENERGY') staked.energySun += amount;
+    else if (resource === 'BANDWIDTH') staked.bandwidthSun += amount;
+    else staked.otherSun += amount;
+  }
+  const stakedTotal = staked.bandwidthSun + staked.energySun + staked.otherSun;
+
+  const legacyBandwidth = (Array.isArray(account.frozen) ? account.frozen : [])
+    .reduce((total, item) => total + sunValue(item?.frozen_balance), 0n);
+  const legacyEnergy = sunValue(account.account_resource?.frozen_balance_for_energy?.frozen_balance);
+  const legacyTotal = legacyBandwidth + legacyEnergy;
+
+  const entries = [];
+  let withdrawableSun = 0n;
+  let pendingSun = 0n;
+  for (const item of Array.isArray(account.unfrozenV2) ? account.unfrozenV2 : []) {
+    if (!item) continue;
+    const amount = sunValue(item.unfreeze_amount ?? item.amount);
+    if (amount <= 0n) continue;
+    const expireAt = Number(item.unfreeze_expire_time || item.expire_time || 0);
+    const remainingMs = expireAt > now ? expireAt - now : 0;
+    const status = expireAt && expireAt <= now ? 'withdrawable' : 'waiting';
+    if (status === 'withdrawable') withdrawableSun += amount;
+    else pendingSun += amount;
+    entries.push({
+      resource: normalizeStakeResource(item.type),
+      amountSun: amount.toString(),
+      expireAt: expireAt || null,
+      remainingMs,
+      status,
+    });
+  }
+  entries.sort((a, b) => (a.expireAt || 0) - (b.expireAt || 0));
+
+  const delegatedBandwidth = sunValue(account.delegated_frozenV2_balance_for_bandwidth)
+    + sunValue(account.delegated_frozen_balance_for_bandwidth);
+  const delegatedEnergy = sunValue(account.account_resource?.delegated_frozenV2_balance_for_energy)
+    + sunValue(account.account_resource?.delegated_frozen_balance_for_energy);
+  const delegatedTotal = delegatedBandwidth + delegatedEnergy;
+
+  const rewardError = options.rewardError || null;
+  const rewardOk = Boolean(rewardPayload) && !rewardError && !rewardPayload.Error;
+  const rewardsSun = rewardOk
+    ? sunValue(rewardPayload.reward ?? rewardPayload.rewardsInfo)
+    : null;
+  const warnings = [];
+  if (rewardError || rewardPayload?.Error) {
+    warnings.push(`待领取奖励读取失败：${rewardError || rewardPayload.Error}`);
+  }
+
+  const totalUnstakingSun = withdrawableSun + pendingSun;
+  const hasStake = stakedTotal > 0n || legacyTotal > 0n || delegatedTotal > 0n;
+  const hasClaimable = withdrawableSun > 0n || (rewardsSun !== null && rewardsSun > 0n);
+
+  return {
+    availableBalanceSun: sunValue(account.balance).toString(),
+    activated: Object.keys(account).length > 0,
+    staked: {
+      bandwidthSun: staked.bandwidthSun.toString(),
+      energySun: staked.energySun.toString(),
+      otherSun: staked.otherSun.toString(),
+      totalSun: stakedTotal.toString(),
+    },
+    unstaking: {
+      withdrawableSun: withdrawableSun.toString(),
+      pendingSun: pendingSun.toString(),
+      totalSun: totalUnstakingSun.toString(),
+      entries,
+    },
+    legacy: {
+      bandwidthSun: legacyBandwidth.toString(),
+      energySun: legacyEnergy.toString(),
+      totalSun: legacyTotal.toString(),
+    },
+    delegatedOut: {
+      bandwidthSun: delegatedBandwidth.toString(),
+      energySun: delegatedEnergy.toString(),
+      totalSun: delegatedTotal.toString(),
+    },
+    rewardsSun: rewardsSun === null ? null : rewardsSun.toString(),
+    rewardStatus: rewardOk ? 'ok' : 'error',
+    hasStake,
+    hasClaimable,
+    warnings,
+    checkedAt: now,
+  };
+}
+
+export async function getRecoveryStatus(network, address) {
+  const normalized = normalizeAddress(address);
+  if (!normalized) throw new TronApiError('地址格式无效', 400, 'INVALID_ADDRESS');
+
+  const [accountResult, rewardResult] = await Promise.allSettled([
+    tronRequest(network, '/wallet/getaccount', {
+      method: 'POST',
+      body: { address: normalized, visible: true },
+      ttl: 15_000,
+      timeoutMs: 20_000,
+    }),
+    tronRequest(network, '/wallet/getReward', {
+      method: 'POST',
+      body: { address: normalized, visible: true },
+      ttl: 15_000,
+      timeoutMs: 15_000,
+    }),
+  ]);
+
+  if (accountResult.status === 'rejected') {
+    throw new TronApiError(
+      `质押账户状态读取失败：${accountResult.reason.message}`,
+      502,
+      'RECOVERY_ACCOUNT_UNAVAILABLE',
+    );
+  }
+  const account = accountResult.value || {};
+  if (account.Error) {
+    throw new TronApiError(`质押账户状态读取失败：${account.Error}`, 502, 'RECOVERY_ACCOUNT_ERROR');
+  }
+
+  let rewardPayload = null;
+  let rewardError = '';
+  if (rewardResult.status === 'fulfilled' && !rewardResult.value?.Error) {
+    rewardPayload = rewardResult.value;
+  } else if (rewardResult.status === 'fulfilled') {
+    rewardError = String(rewardResult.value.Error);
+  } else {
+    rewardError = rewardResult.reason.message;
+  }
+
+  return {
+    network,
+    address: normalized,
+    ...summarizeRecoveryAccount(account, rewardPayload, { rewardError }),
+    note: '仅汇总该地址自身的 Stake 2.0 质押、解冻申请、Stake 1.0 旧版冻结、对外委托和可领取奖励；不包含 TRC20/TRC10 合约锁仓、跨链桥、交易所余额或他人委托给该地址的资源。',
+  };
+}
+
 function parseTransactionTransfers(network, transaction, info) {
   const transfers = [];
   const contracts = transaction.raw_data?.contract || [];

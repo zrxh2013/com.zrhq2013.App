@@ -7,6 +7,7 @@ import {
   normalizeNetwork,
   normalizeAddress,
   getAddressOverview,
+  getRecoveryStatus,
   getTransaction,
   traceAddress,
 } from './lib/tron.js';
@@ -102,6 +103,14 @@ async function handleApi(request, response, url) {
   if (parts.length === 3 && parts[1] === 'tx' && request.method === 'GET') {
     const network = normalizeNetwork(url.searchParams.get('network'));
     const result = await getTransaction(network, decodeURIComponent(parts[2]));
+    sendJson(response, 200, result);
+    return;
+  }
+
+  // /api/address/:address/recovery
+  if (parts.length === 4 && parts[1] === 'address' && parts[3] === 'recovery' && request.method === 'GET') {
+    const network = normalizeNetwork(url.searchParams.get('network'));
+    const result = await getRecoveryStatus(network, decodeURIComponent(parts[2]));
     sendJson(response, 200, result);
     return;
   }
