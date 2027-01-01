@@ -45,6 +45,26 @@ def test_history_roundtrip_and_window(tmp_path, monkeypatch):
     assert database.get_history_messages(7, 8, 20) == []
 
 
+def test_digest_prefs_roundtrip(tmp_path, monkeypatch):
+    _init(tmp_path, monkeypatch)
+    assert database.get_digest_cities(99) == []
+    assert database.all_digest_prefs() == []
+
+    database.set_digest_cities(99, ["北京", "上海"])
+    assert database.get_digest_cities(99) == ["北京", "上海"]
+    assert database.all_digest_prefs() == [(99, ["北京", "上海"])]
+
+    # upsert：同 chat 重复设置覆盖
+    database.set_digest_cities(99, ["东京"])
+    assert database.get_digest_cities(99) == ["东京"]
+
+    database.delete_digest_prefs(99)
+    assert database.get_digest_cities(99) == []
+    assert database.all_digest_prefs() == []
+    # 重复删除不报错
+    database.delete_digest_prefs(99)
+
+
 def test_tool_logs_and_stats(tmp_path, monkeypatch):
     _init(tmp_path, monkeypatch)
     assert database.tool_stats() == []

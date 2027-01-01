@@ -17,7 +17,7 @@ from config import (
     WEBHOOK_SECRET,
     WEBHOOK_URL,
 )
-from handlers import admin, ai, apis, basic, extras, form, inline_mode, reminder
+from handlers import admin, ai, apis, basic, digest, extras, form, inline_mode, reminder
 from middlewares.throttle import ThrottlingMiddleware
 from services.scheduler import scheduler
 
@@ -73,6 +73,7 @@ async def main() -> None:
     dp.include_routers(
         form.router,
         ai.router,
+        digest.router,
         reminder.router,
         admin.router,
         apis.router,
@@ -82,6 +83,7 @@ async def main() -> None:
     )
 
     reminder.setup_reminder_jobs(bot)
+    digest.setup_digest_jobs(bot)
     scheduler.start()
     try:
         if args.webhook:

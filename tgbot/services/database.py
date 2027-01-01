@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +47,14 @@ def init_db() -> None:
                 result     TEXT NOT NULL,
                 success    INTEGER NOT NULL,
                 created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS digest_prefs (
+                chat_id INTEGER PRIMARY KEY,
+                cities  TEXT NOT NULL
             )
             """
         )
@@ -148,3 +157,36 @@ def tool_stats() -> list[sqlite3.Row]:
             FROM tool_logs GROUP BY tool ORDER BY total DESC
             """
         ).fetchall()
+
+
+# ---- AI 早报订阅 ----
+
+
+def set_digest_cities(chat_id: int, cities: list[str]) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO digest_prefs (chat_id, cities) VALUES (?, ?)
+            ON CONFLICT(chat_id) DO UPDATE SET cities = excluded.cities
+            """,
+            (chat_id, json.dumps(cities, ensure_ascii=False)),
+        )
+
+
+def get_digest_cities(chat_id: int) -> list[str]:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT cities FROM digest_prefs WHERE chat_id = ?", (chat_id,)
+        ).fetchone()
+    return json.loads(row["cities"]) if row else []
+
+
+def delete_digest_prefs(chat_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM digest_prefs WHERE chat_id = ?", (chat_id,))
+
+
+def all_digest_prefs() -> list[tuple[int, list[str]]]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT chat_id, cities FROM digest_prefs").fetchall()
+    return [(row["chat_id"], json.loads(row["cities"])) for row in rows]

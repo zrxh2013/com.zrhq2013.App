@@ -44,6 +44,8 @@ HELP_TEXT = """<b>命令列表</b>
 提醒已持久化到 SQLite，重启不丢失
 /subscribe - 订阅每日 09:00 推送
 /unsubscribe - 退订推送
+/digest 北京 上海 - 订阅每日 AI 早报（自动查天气+汇率）
+/digest_off - 退订 AI 早报
 /broadcast 内容 - 推送给所有订阅者（仅管理员）
 /toolstats - AI 工具调用统计（仅管理员）
 

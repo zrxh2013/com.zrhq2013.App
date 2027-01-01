@@ -24,3 +24,7 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 LLM_SYSTEM_PROMPT = os.getenv(
     "LLM_SYSTEM_PROMPT", "你是 Telegram 群里的 AI 助手，回答简洁准确。"
 )
+
+# 每日 AI 早报推送时间（默认 08:30，Asia/Shanghai）
+DIGEST_HOUR = int(os.getenv("DIGEST_HOUR", "8"))
+DIGEST_MINUTE = int(os.getenv("DIGEST_MINUTE", "30"))
