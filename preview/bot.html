@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tgbot 聊天模拟</title>
+<style>
+  :root {
+    --chat-bg: #17212b;
+    --bar-bg: #17212b;
+    --header-bg: #192633;
+    --bubble-bot: #182533;
+    --bubble-me: #2b5278;
+    --text: #e9edf1;
+    --muted: #7d8e9e;
+    --accent: #64b5f6;
+    --green: #4dd07c;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--chat-bg);
+    color: var(--text);
+    font-family: "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    background: var(--header-bg);
+    padding: 34px 14px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    flex-shrink: 0;
+  }
+  .avatar {
+    width: 38px; height: 38px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #2b5278, #64b5f6);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+  }
+  .title { flex: 1; }
+  .title b { font-size: 15px; display: block; }
+  .title span { font-size: 11.5px; color: var(--green); }
+  .badge {
+    font-size: 10px;
+    color: var(--muted);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 10px;
+    padding: 2px 8px;
+  }
+  /* 聊天区 */
+  #chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 10px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .row { display: flex; }
+  .row.me { justify-content: flex-end; }
+  .bubble {
+    max-width: 82%;
+    padding: 8px 11px;
+    border-radius: 14px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    word-break: break-word;
+    white-space: pre-wrap;
+    animation: pop .18s ease-out;
+  }
+  .row.bot .bubble { background: var(--bubble-bot); border-top-left-radius: 4px; }
+  .row.me .bubble { background: var(--bubble-me); border-top-right-radius: 4px; }
+  .bubble.push {
+    border-left: 3px solid var(--accent);
+    background: #1d3145;
+  }
+  .bubble .tag {
+    display: block;
+    font-size: 10.5px;
+    color: var(--accent);
+    margin-bottom: 3px;
+  }
+  .bubble .time {
+    display: block;
+    text-align: right;
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+  .typing { color: var(--muted); font-size: 12px; padding: 4px 12px; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+  /* 命令条 */
+  .chips {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px;
+    overflow-x: auto;
+    flex-shrink: 0;
+    scrollbar-width: none;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: #cfe3f5;
+    background: rgba(100,181,246,0.12);
+    border: 1px solid rgba(100,181,246,0.35);
+    border-radius: 14px;
+    padding: 5px 11px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip:active { background: rgba(100,181,246,0.3); }
+  /* 输入区 */
+  footer {
+    display: flex;
+    gap: 8px;
+    padding: 8px 10px 14px;
+    background: var(--bar-bg);
+    flex-shrink: 0;
+  }
+  #input {
+    flex: 1;
+    background: #232f3d;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 20px;
+    padding: 9px 14px;
+    color: var(--text);
+    font-size: 13.5px;
+    outline: none;
+  }
+  #input:focus { border-color: var(--accent); }
+  #send {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    border: none;
+    background: var(--accent);
+    color: #0b1622;
+    font-size: 17px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="avatar">🤖</div>
+    <div class="title">
+      <b>tgbot 演示机器人</b>
+      <span>● 在线（静态预览 · 非真实连接）</span>
+    </div>
+    <div class="badge">aiogram 3</div>
+  </header>
+
+  <div id="chat"></div>
+
+  <div class="chips" id="chips"></div>
+
+  <footer>
+    <input id="input" placeholder="输入命令，如 /help" autocomplete="off">
+    <button id="send">➤</button>
+  </footer>
+
+<script>
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+
+const CHIPS = [
+  "/help", "/digest 北京 上海", "/gh repo aiogram/aiogram", "/gh issues aiogram/aiogram",
+  "/ghnew aiogram/aiogram 报错 | 复现步骤", "/ghwatch aiogram/aiogram issues", "/remind 1h 喝水", "/ask 什么是熵",
+];
+
+const now = () => {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+};
+
+function addMsg(side, html, cls) {
+  const row = document.createElement("div");
+  row.className = "row " + side;
+  const b = document.createElement("div");
+  b.className = "bubble" + (cls ? " " + cls : "");
+  b.innerHTML = html + '<span class="time">' + now() + "</span>";
+  row.appendChild(b);
+  chat.appendChild(row);
+  chat.scrollTop = chat.scrollHeight;
+  return b;
+}
+
+let typingEl = null;
+function showTyping() {
+  hideTyping();
+  typingEl = document.createElement("div");
+  typingEl.className = "typing";
+  typingEl.textContent = "对方正在输入…";
+  chat.appendChild(typingEl);
+  chat.scrollTop = chat.scrollHeight;
+}
+function hideTyping() {
+  if (typingEl) { typingEl.remove(); typingEl = null; }
+}
+
+/* 打字机效果：AI 类回答逐字显示 */
+function streamBubble(html) {
+  const b = addMsg("bot", "", "");
+  const plain = html.replace(/<[^>]+>/g, "");
+  let i = 0;
+  const timer = setInterval(() => {
+    i += 2;
+    b.innerHTML = "<b>AI：</b>" + plain.slice(0, i) + '<span class="time">' + now() + "</span>";
+    chat.scrollTop = chat.scrollHeight;
+    if (i >= plain.length) clearInterval(timer);
+  }, 24);
+}
+
+const R = {
+  "/start":
+    "<b>你好，朋友！</b>我是 tgbot 演示机器人。\n发送 /help 查看全部命令，或点下方命令条体验。",
+  "/help":
+    "<b>命令列表</b>\n\n基础：/start /menu /help /cancel\n\n🤖 AI：/ask 问题、/chat 连续对话、/chat_end、/export\n\n🧰 工具：/id /roll /poll /weather 城市名 /rate USD CNY\n\n🐙 GitHub：\n/gh repo owner/name 仓库摘要\n/gh issues、/gh prs、/gh user 用户名\n/ghnew 建 issue、/ghclose 关 issue、/ghcomment 评论\n/ghwatch 订阅动态推送、/ghunwatch、/ghlist\n\n⏰ 提醒：/remind 1h30m 事项、/reminds、/remind_del\n推送：/digest 城市列表（每日 AI 早报）、/digest_off、/broadcast\n\n🛡 群管：/ban /mute /unmute /del\n📝 表单：/form　🔎 内联模式：@机器人 关键词",
+  "/digest 北京 上海":
+    "📰 <b>AI 早报</b>\n\n北京：晴 -3°C（体感 -7°C）湿度 28%\n上海：多云 4°C（体感 2°C）湿度 65%\nUSD/CNY ≈ 7.12\n\n要点：今冬冷空气持续，北方注意保暖；美元兑人民币窄幅震荡。",
+  "/gh repo aiogram/aiogram":
+    "📦 <b>aiogram/aiogram</b>\n纯异步 Python 版 Telegram Bot API 框架\n\n⭐ 5,832　🍴 642　❗ 37（含 PR）\n🗣 语言：Python　License：MIT\n🌿 默认分支：master\n🚀 最新 Release：v3.22.0（2026-12-18）\n🔗 https://github.com/aiogram/aiogram",
+  "/gh issues aiogram/aiogram":
+    "❗ <b>aiogram/aiogram</b> 最近的 open issue：\n\n• #1653 流式回复在频道讨论组中断\n　 @someone · 2026-12-30\n• #1649 文档示例缺少 webhook 配置说明\n　 @another · 2026-12-28\n• #1641 限流中间件与 FSM 冲突\n　 @third · 2026-12-25",
+  "/gh prs aiogram/aiogram":
+    "🔀 <b>aiogram/aiogram</b> 最近的 open PR：\n\n• #1651 支持业务连接的过滤器\n　 @dev1 · feature/biz · 2026-12-29\n• #1648 修复支付回调解析\n　 @dev2 · fix/payment · 2026-12-27",
+  "/gh user octo":
+    "👤 <b>Octo Cat</b>（@octo）\nGitHub 吉祥物，热爱开源\n\n📦 公开仓库 42　👥 关注者 1,234　关注 56\n🏢 GitHub　📍 San Francisco\n🗓 加入于 2011-01-01\n🔗 https://github.com/octo",
+  "/ghnew aiogram/aiogram 报错 | 复现步骤":
+    "✅ Issue #1654 已创建：https://github.com/aiogram/aiogram/issues/1654",
+  "/ghclose aiogram/aiogram 1654":
+    "✅ Issue #1654 已关闭",
+  "/ghcomment aiogram/aiogram 1654 已收到，下个版本修复":
+    "💬 评论已发布：https://github.com/aiogram/aiogram/issues/1654#issuecomment-1",
+  "/ghwatch aiogram/aiogram issues":
+    "👀 已订阅 <b>aiogram/aiogram</b> 的「新 open issue」推送，每 15 分钟检查一次\n退订：/ghunwatch aiogram/aiogram",
+  "/ghunwatch aiogram/aiogram":
+    "已退订 aiogram/aiogram 的动态推送。",
+  "/ghlist":
+    "👀 本会话订阅的仓库：\n• aiogram/aiogram（issues）",
+  "/remind 1h 喝水":
+    "⏰ 已设置提醒 #8：1h 后「喝水」（持久化到 SQLite，重启不丢）",
+  "/reminds":
+    "⏰ 你的提醒：\n#8 · 1h 后 · 喝水",
+  "/weather 北京":
+    "北京：☀️ 晴 -3°C（体感 -7°C）湿度 28%",
+  "/rate USD CNY":
+    "1 USD ≈ 7.12 CNY（数据源 open.er-api.com）",
+  "/id":
+    "chat id：-1001234567890\n你的用户 id：88888888",
+  "/roll":
+    "🎲 随机数：42",
+  "/poll 今天吃什么 | 面条 | 火锅 | 麻辣烫":
+    "📊 已发起投票：今天吃什么\n选项：面条 / 火锅 / 麻辣烫（实名投票）",
+  "/form":
+    "📝 表单开始：请输入你的姓名（/cancel 取消）",
+  "/export":
+    "📄 已导出最近 20 条 AI 对话记录为 txt 文件。",
+  "/toolstats":
+    "🧰 工具调用统计（管理员）：\nget_weather ×12 ✓10　get_exchange_rate ×5 ✓5",
+  "/broadcast 上线公告":
+    "📣 已向 3 个订阅会话推送：上线公告",
+};
+
+/* 参数化命令前缀匹配 */
+function respond(text) {
+  showTyping();
+  setTimeout(() => {
+    hideTyping();
+    const t = text.trim();
+    if (t.startsWith("/ghwatch ")) {
+      const kind = (t.split(/\s+/)[2] || "release").toLowerCase();
+      const labels = { release: "新 Release", commit: "新提交", issues: "新 open issue", prs: "新 open PR" };
+      addMsg("bot",
+        "👀 已订阅 <b>" + (t.split(/\s+/)[1] || "aiogram/aiogram") + "</b> 的「" +
+        (labels[kind] || kind) + "」推送，每 15 分钟检查一次\n退订：/ghunwatch");
+      // 模拟一次事件推送
+      setTimeout(() => {
+        addMsg("bot",
+          '<span class="tag">GitHub 事件推送</span>👀 <b>aiogram/aiogram</b> 更新\n❗ 有新 open issue：#1655',
+          "push");
+      }, 3200);
+      return;
+    }
+    if (t.startsWith("/remind ")) {
+      addMsg("bot", "⏰ 已设置提醒 #9（持久化到 SQLite，重启不丢）");
+      setTimeout(() => {
+        addMsg("bot", '<span class="tag">定时提醒</span>⏰ 到点啦：喝水！', "push");
+      }, 4500);
+      return;
+    }
+    if (t.startsWith("/ask ") || t === "/ask") {
+      streamBubble("熵是系统无序程度的度量。信息论里，熵衡量随机变量的不确定性：可能的 outcome 越均匀，熵越大。热力学里，熵增原理说孤立系统的总熵不会减少——这就是「时间之箭」的由来。");
+      return;
+    }
+    if (R[t]) { addMsg("bot", R[t]); return; }
+    if (t.startsWith("/")) {
+      addMsg("bot", "未知命令 " + t.split(/\s+/)[0] + "，发送 /help 查看可用命令。");
+      return;
+    }
+    if (t) addMsg("bot", "你说的是：" + t);
+  }, 500);
+}
+
+function send(text) {
+  const t = (text ?? input.value).trim();
+  if (!t) return;
+  addMsg("me", t);
+  input.value = "";
+  respond(t);
+}
+
+document.getElementById("send").onclick = () => send();
+input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+
+const chipsEl = document.getElementById("chips");
+CHIPS.forEach((c) => {
+  const el = document.createElement("div");
+  el.className = "chip";
+  el.textContent = c;
+  el.onclick = () => send(c);
+  chipsEl.appendChild(el);
+});
+
+/* 首屏：/start 欢迎语 */
+addMsg("bot", R["/start"]);
+</script>
+</body>
+</html>

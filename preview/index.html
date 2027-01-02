@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tgbot 预览</title>
+<style>
+  :root {
+    --bg1: #0f2027;
+    --bg2: #203a43;
+    --bg3: #2c5364;
+    --frame: #1b2838;
+    --accent: #64b5f6;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: linear-gradient(135deg, var(--bg1), var(--bg2), var(--bg3));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    font-family: "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
+    min-height: 100vh;
+    padding: 24px 12px;
+  }
+  h1 {
+    color: #e8f1f8;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 1px;
+  }
+  .sub {
+    color: rgba(232, 241, 248, 0.65);
+    font-size: 13px;
+  }
+  /* 手机外壳 */
+  .phone {
+    width: 390px;
+    max-width: 96vw;
+    height: 760px;
+    max-height: 78vh;
+    background: var(--frame);
+    border-radius: 44px;
+    padding: 14px;
+    box-shadow:
+      0 30px 80px rgba(0, 0, 0, 0.55),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+    position: relative;
+    flex-shrink: 1;
+    min-height: 480px;
+  }
+  .notch {
+    position: absolute;
+    top: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 26px;
+    background: #0a1119;
+    border-radius: 16px;
+    z-index: 5;
+  }
+  .screen {
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 32px;
+    background: #17212b;
+    overflow: hidden;
+  }
+  .hint {
+    color: rgba(232, 241, 248, 0.5);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+  <h1>🤖 tgbot 预览</h1>
+  <div class="sub">Telegram 机器人 · 功能演示（本地 8899 端口静态预览）</div>
+  <div class="phone">
+    <div class="notch"></div>
+    <iframe class="screen" src="bot.html" title="tgbot 聊天模拟"></iframe>
+  </div>
+  <div class="hint">点输入框上方命令条即可体验；数据为演示样例，非真实连接</div>
+</body>
+</html>
